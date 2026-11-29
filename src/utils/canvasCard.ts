@@ -141,7 +141,7 @@ export function renderLotteryCardToCanvas(
     ctx.font = 'bold 26px "Prompt", sans-serif';
     ctx.fillText('4 ชุดหัวกะทิ Dual-Window (60% 7 งวด : 40% 200 งวด)', width / 2, setsY + 38);
 
-    const sniperLine = prediction.sniperSets.map((s) => s.number4D).join('    ·    ');
+    const sniperLine = prediction.sniperSets.slice(0, 4).map((s) => s.number4D).join('    ·    ');
     ctx.fillStyle = '#f8fafc';
     ctx.font = 'bold 44px "JetBrains Mono", "Prompt", monospace';
     ctx.fillText(sniperLine, width / 2, setsY + 96);

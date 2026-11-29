@@ -30,6 +30,8 @@ import {
   Zap
 } from 'lucide-react';
 
+import { copyTextSafely } from '../utils/clipboard';
+
 interface DashboardViewProps {
   prediction: AIPrediction4DResult;
   nextDraw: NextDrawInfo;
@@ -44,6 +46,15 @@ interface DashboardViewProps {
 
 type ConsensusSubTab = 'collision' | 'sources' | 'deep_analysis';
 type CategoryFilter = 'all' | Source4DCategory;
+type BudgetSetCountOption = 1 | 3 | 4 | 5 | 12;
+
+const BUDGET_MODE_OPTIONS: { count: BudgetSetCountOption; label: string; costBaht: number }[] = [
+  { count: 1, label: '1 ชุด (120 บ.)', costBaht: 120 },
+  { count: 3, label: '3 ชุด (360 บ. ค่าเริ่มต้น)', costBaht: 360 },
+  { count: 4, label: '4 ชุด (480 บ.)', costBaht: 480 },
+  { count: 5, label: '5 ชุด (600 บ.)', costBaht: 600 },
+  { count: 12, label: '12 ชุด (1,440 บ.)', costBaht: 1440 }
+];
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   prediction,
@@ -68,8 +79,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [consensusTab, setConsensusTab] = useState<ConsensusSubTab>('collision');
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
   const [sourceQuery, setSourceQuery] = useState('');
+  const [budgetSetsCount, setBudgetSetsCount] = useState<BudgetSetCountOption>(3);
   const [copied24Sets, setCopied24Sets] = useState(false);
   const [copiedHedge, setCopiedHedge] = useState(false);
+  const [copiedToad35, setCopiedToad35] = useState(false);
+  const [copiedDouble15, setCopiedDouble15] = useState(false);
+  const [copiedFull210Comma, setCopiedFull210Comma] = useState(false);
+  const [copiedSmartTrimComma, setCopiedSmartTrimComma] = useState(false);
+  const [wheelingStraightMode, setWheelingStraightMode] = useState<'smart_trim' | 'full_210'>('smart_trim');
   const [isVerifyingLatest, setIsVerifyingLatest] = useState(false);
   const [verifyNotice, setVerifyNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [lastScorecard, setLastScorecard] = useState<PostDrawScorecard | null>(null);
@@ -79,19 +96,59 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     setVerifyNotice(null);
   }, [prediction.lotteryType]);
 
-  const handleCopy24Sets = () => {
+  const activeSniperSets = useMemo(
+    () => prediction.sniperSets.slice(0, budgetSetsCount),
+    [prediction.sniperSets, budgetSetsCount]
+  );
+
+  const activeHedging = useMemo(() => {
+    const uniq = (arr: string[]) => Array.from(new Set(arr));
+    const nums = activeSniperSets.map((s) => s.number4D);
+    if (nums.length === 0) return prediction.hedgingBreakdown;
+    return {
+      threeDigitFront: uniq(nums.map((n) => n.slice(0, 3))),
+      threeDigitBack: uniq(nums.map((n) => n.slice(-3))),
+      twoDigitFront: uniq(nums.map((n) => n.slice(0, 2))),
+      twoDigitBack: uniq(nums.map((n) => n.slice(-2)))
+    };
+  }, [activeSniperSets, prediction.hedgingBreakdown]);
+
+  const handleCopy24Sets = async () => {
     const text = prediction.win4Breakdown.threeDigitStraight24Sets.join(' ');
-    navigator.clipboard.writeText(text);
+    await copyTextSafely(text);
     setCopied24Sets(true);
     setTimeout(() => setCopied24Sets(false), 2000);
   };
 
-  const handleCopyHedgeSets = () => {
-    const hb = prediction.hedgingBreakdown;
-    const text = `3 ตัวหน้า: ${hb.threeDigitFront.join(' ')} | 3 ตัวหลัง: ${hb.threeDigitBack.join(' ')} | 2 ตัวหน้า: ${hb.twoDigitFront.join(' ')} | 2 ตัวท้าย: ${hb.twoDigitBack.join(' ')}`;
-    navigator.clipboard.writeText(text);
+  const handleCopyHedgeSets = async () => {
+    const text = `3 ตัวหน้า: ${activeHedging.threeDigitFront.join(' ')} | 3 ตัวหลัง: ${activeHedging.threeDigitBack.join(' ')} | 2 ตัวหน้า: ${activeHedging.twoDigitFront.join(' ')} | 2 ตัวท้าย: ${activeHedging.twoDigitBack.join(' ')}`;
+    await copyTextSafely(text);
     setCopiedHedge(true);
     setTimeout(() => setCopiedHedge(false), 2000);
+  };
+
+  const handleCopyWheelingGroup = async (
+    group: 'toad35' | 'double15' | 'full210_comma' | 'smart_trim_comma'
+  ) => {
+    const w3 = prediction.wheeling3D;
+    if (!w3) return;
+    if (group === 'toad35') {
+      await copyTextSafely(w3.toad35Sets.join(' '));
+      setCopiedToad35(true);
+      setTimeout(() => setCopiedToad35(false), 2000);
+    } else if (group === 'double15') {
+      await copyTextSafely(w3.double15Sets.join(' '));
+      setCopiedDouble15(true);
+      setTimeout(() => setCopiedDouble15(false), 2000);
+    } else if (group === 'full210_comma') {
+      await copyTextSafely(w3.straight210Sets.join(','));
+      setCopiedFull210Comma(true);
+      setTimeout(() => setCopiedFull210Comma(false), 2000);
+    } else {
+      await copyTextSafely(w3.smartTrim60Sets.join(','));
+      setCopiedSmartTrimComma(true);
+      setTimeout(() => setCopiedSmartTrimComma(false), 2000);
+    }
   };
 
   const handleVerifyLatestDraw = async () => {
@@ -695,41 +752,75 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
       ) : (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="space-y-4">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div>
               <h2 className="text-lg font-bold text-white flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-amber-400" />
-                <span>4 ชุดหัวกะทิ Diverse Sniper (Dual-Window 60/40)</span>
+                <span>ชุด 4 ตัวหัวกะทิ Diverse Sniper (เลือกแสดง {budgetSetsCount} ชุด · {budgetSetsCount * 120} บ.)</span>
               </h2>
               <p className="text-xs text-slate-400">
-                ให้น้ำหนัก 60% จาก 7 งวดล่าสุด + 40% จาก 200 งวด ร่วมกับโหวต 22 แหล่ง · บังคับล็อกเลขยืนพื้นให้อยู่อย่างน้อย 2 ใน 4 ชุด
+                ให้น้ำหนัก 60% จาก 7 งวดล่าสุด + 40% จาก 200 งวด ร่วมกับโหวต 22 แหล่ง · ปรับงบลงทุนได้ 1 ถึง 12 ชุด (ค่าเริ่มต้น 3 ชุด 360 บ.)
               </p>
             </div>
-            <div className="text-xs text-slate-400 font-mono tabular-nums">
+            <div className="text-xs text-slate-400 font-mono tabular-nums shrink-0">
               โซนผลรวมเด่น: {prediction.stats.optimalSumMin}–{prediction.stats.optimalSumMax} ({prediction.stats.optimalSumHitRate}%)
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {prediction.sniperSets.map((setItem) => {
-              const isActiveUnderScaling =
-                cb.recommendedSetsCount === 0 ? false : setItem.rank <= cb.recommendedSetsCount;
+          {/* Budget Mode Selector */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-slate-400 mr-1">เลือกระดับงบ (ชุดละ 120 บ.):</span>
+            {BUDGET_MODE_OPTIONS.map((opt) => {
+              const isSelected = budgetSetsCount === opt.count;
+              return (
+                <button
+                  key={opt.count}
+                  type="button"
+                  onClick={() => setBudgetSetsCount(opt.count)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                    isSelected
+                      ? 'bg-amber-500 text-slate-950'
+                      : 'bg-slate-900 border border-slate-800 text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div
+            className={`grid gap-4 ${
+              budgetSetsCount === 1
+                ? 'grid-cols-1 max-w-md'
+                : budgetSetsCount === 3
+                  ? 'grid-cols-1 sm:grid-cols-3'
+                  : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
+            }`}
+          >
+            {activeSniperSets.map((setItem) => {
+              const isHighlightedUnderCircuitBreaker =
+                cb.status === 'red_pause'
+                  ? false
+                  : cb.status === 'yellow_nearmiss'
+                    ? setItem.rank === 1
+                    : true;
 
               return (
                 <div
                   key={setItem.rank}
                   className={`rounded-2xl border p-5 space-y-3 transition-colors ${
-                    isActiveUnderScaling
+                    isHighlightedUnderCircuitBreaker
                       ? 'bg-slate-900/80 border-slate-700'
-                      : 'bg-slate-950/50 border-slate-800/70 opacity-65'
+                      : 'bg-slate-950/50 border-slate-800/70 opacity-70'
                   }`}
                 >
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-semibold text-slate-300">
                       ชุดที่ {setItem.rank}{' '}
                       {cb.status === 'yellow_nearmiss' && setItem.rank === 1 && '· เม็ดเดียวประคองพอร์ต'}
-                      {cb.status === 'yellow_nearmiss' && setItem.rank > 1 && '· งดเล่นชั่วคราว'}
+                      {cb.status === 'yellow_nearmiss' && setItem.rank > 1 && '· สำรองประคอง'}
                     </span>
                     <span className="font-mono font-bold text-amber-300 tabular-nums">
                       {setItem.confidence}%
@@ -764,10 +855,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
             <div>
               <div className="text-xs font-medium text-sky-400">
-                Hedging Breakdown · สกัดจาก 4 ชุดหัวกะทิ ({prediction.sniperSets.map((s) => s.number4D).join(' · ')})
+                Hedging Breakdown · สกัดจาก {activeSniperSets.length} ชุดที่เลือก ({activeSniperSets.slice(0, 6).map((s) => s.number4D).join(' · ')}{activeSniperSets.length > 6 ? ' ...' : ''})
               </div>
               <h2 className="text-lg font-bold text-white">
-                แตกชุดกันทุน: ชุด 3 ตัวเน้น (ตัดหน้า-ตัดหลัง) & ชุด 2 ตัวเด่น (หน้า-ท้าย)
+                แตกชุดกันทุน: ชุด 3 ตัวเน้น (ตัดหน้า-ตัดหลัง) &amp; ชุด 2 ตัวเด่น (หน้า-ท้าย)
               </h2>
             </div>
             <button
@@ -790,7 +881,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <div className="space-y-1.5">
                   <div className="text-[11px] text-slate-400">ตัดหน้า 3 ตัว (ABC)</div>
                   <div className="flex flex-wrap gap-2 font-mono">
-                    {prediction.hedgingBreakdown.threeDigitFront.map((num3) => (
+                    {activeHedging.threeDigitFront.map((num3) => (
                       <span
                         key={`f3-${num3}`}
                         className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-sm font-bold text-sky-300"
@@ -803,7 +894,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <div className="space-y-1.5">
                   <div className="text-[11px] text-slate-400">ตัดหลัง 3 ตัว (BCD)</div>
                   <div className="flex flex-wrap gap-2 font-mono">
-                    {prediction.hedgingBreakdown.threeDigitBack.map((num3) => (
+                    {activeHedging.threeDigitBack.map((num3) => (
                       <span
                         key={`b3-${num3}`}
                         className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-sm font-bold text-amber-300"
@@ -825,7 +916,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <div className="space-y-1.5">
                   <div className="text-[11px] text-slate-400">2 ตัวหน้า (AB)</div>
                   <div className="flex flex-wrap gap-2 font-mono">
-                    {prediction.hedgingBreakdown.twoDigitFront.map((num2) => (
+                    {activeHedging.twoDigitFront.map((num2) => (
                       <span
                         key={`f2-${num2}`}
                         className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-sm font-bold text-emerald-300"
@@ -838,7 +929,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <div className="space-y-1.5">
                   <div className="text-[11px] text-slate-400">2 ตัวท้าย (CD)</div>
                   <div className="flex flex-wrap gap-2 font-mono">
-                    {prediction.hedgingBreakdown.twoDigitBack.map((num2) => (
+                    {activeHedging.twoDigitBack.map((num2) => (
                       <span
                         key={`b2-${num2}`}
                         className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-sm font-bold text-amber-200"
@@ -849,6 +940,347 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </div>
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 7-Digit 3D Wheeling Engine Panel (วิน 7 หลักเป็น 3 ตัว & Smart Trim Top 60 + Backtest 200 งวด) */}
+      {prediction.wheeling3D && (
+        <div className="rounded-2xl bg-slate-900/75 border border-slate-800 p-5 sm:p-6 space-y-5">
+          {/* Header + Core 7 Digits */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+            <div className="space-y-1.5">
+              <div className="text-xs font-medium text-amber-400">
+                7-Digit 3D Wheeling Engine · Dual-Window 60/40 Pure Math (70% Coverage)
+              </div>
+              <h2 className="text-xl font-bold text-white">
+                วิน 7 หลักเป็น 3 ตัว (โต๊ด 35 ชุด · เต็ม 210 ชุด · Smart Trim Top 60 · กันเบิ้ล 15)
+              </h2>
+              <p className="text-xs text-slate-400 font-mono tabular-nums">
+                กรอง 3 ชั้นจาก {prediction.wheeling3D.filterFunnel.totalPermutations} ชุดตรง → ชั้น 1 ตัดเลขดับ/คะแนนต่ำสุด เหลือ {prediction.wheeling3D.filterFunnel.afterLayer1DeadKillCount} ชุด → ชั้น 2 Sum 10–19 &amp; คู่:คี่ 2:1/1:2 เหลือ {prediction.wheeling3D.filterFunnel.afterLayer2SumParityCount} ชุด → ชั้น 3 ดันเลขยืนพื้น คัด Top {prediction.wheeling3D.filterFunnel.selectedSmartTrimCount} ชุด (ติดยืนพื้น {prediction.wheeling3D.filterFunnel.anchorMatchedInTop60Count} ชุด)
+              </p>
+              <p className="text-[11px] text-slate-400 font-mono tabular-nums">
+                เลขดับ 20 งวดล่าสุด · ร้อย [{prediction.wheeling3D.deadDigitsByPos.hundred.join(', ') || '-'}] · สิบ [{prediction.wheeling3D.deadDigitsByPos.ten.join(', ') || '-'}] · หน่วย [{prediction.wheeling3D.deadDigitsByPos.unit.join(', ') || '-'}] | ตัดชั้นที่ 1 · ร้อย [{prediction.wheeling3D.smartTrimKillByPos.hundred.join(', ')}] · สิบ [{prediction.wheeling3D.smartTrimKillByPos.ten.join(', ')}] · หน่วย [{prediction.wheeling3D.smartTrimKillByPos.unit.join(', ')}]
+              </p>
+            </div>
+
+            <div className="space-y-1.5 shrink-0">
+              <div className="text-[11px] text-slate-400 lg:text-right">
+                เลขเด่น 7 หลัก (เรียงน้อย→มาก) · Top 3 เบิ้ล: <span className="font-mono font-bold text-amber-300">{prediction.wheeling3D.top3Digits.join(' ')}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 font-mono tabular-nums">
+                {prediction.wheeling3D.coreDigits7.map((d) => {
+                  const isTop3 = prediction.wheeling3D.top3Digits.includes(d);
+                  return (
+                    <span
+                      key={`core7-${d}`}
+                      className={`w-9 h-9 rounded-lg border flex items-center justify-center text-base font-extrabold ${
+                        isTop3
+                          ? 'bg-amber-500/15 border-amber-500/45 text-amber-300'
+                          : 'bg-slate-950 border-slate-700 text-white'
+                      }`}
+                    >
+                      {d}
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* 200-Draw Backtest Comparison Strip */}
+          {prediction.wheeling3DBacktest && (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 lg:divide-x divide-slate-800 border-b border-slate-800 pb-5 tabular-nums">
+              <div className="space-y-1">
+                <div className="text-xs text-slate-400">
+                  3 ตัวโต๊ด 35 ชุด ({prediction.wheeling3DBacktest.totalEvaluated} งวด)
+                </div>
+                <div className="text-2xl font-mono font-extrabold text-emerald-400">
+                  {prediction.wheeling3DBacktest.toad35WinRatePercent}%
+                </div>
+                <div className="text-[11px] text-slate-400 font-mono">
+                  เข้าเป้า {prediction.wheeling3DBacktest.toad35HitCount}/{prediction.wheeling3DBacktest.totalEvaluated} งวด
+                </div>
+              </div>
+
+              <div className="space-y-1 lg:pl-5">
+                <div className="text-xs text-slate-400">
+                  เทียบหวยชุด 4 ตัว ({prediction.wheeling3DBacktest.totalEvaluated} งวด)
+                </div>
+                <div className="text-2xl font-mono font-extrabold text-sky-300">
+                  {prediction.wheeling3DBacktest.sniper4DWinRatePercent}%
+                </div>
+                <div className="text-[11px] text-amber-300 font-mono">
+                  โต๊ด 35 ชุดต่าง {prediction.wheeling3DBacktest.advantageDeltaPercent >= 0 ? '+' : ''}
+                  {prediction.wheeling3DBacktest.advantageDeltaPercent}%
+                </div>
+              </div>
+
+              <div className="space-y-1 lg:pl-5">
+                <div className="text-xs text-slate-400">
+                  3 ตัวกันเบิ้ล 15 ชุด
+                </div>
+                <div className="text-2xl font-mono font-extrabold text-amber-300">
+                  {prediction.wheeling3DBacktest.double15WinRatePercent}%
+                </div>
+                <div className="text-[11px] text-slate-400 font-mono">
+                  เข้าตรง {prediction.wheeling3DBacktest.double15HitCount}/{prediction.wheeling3DBacktest.totalEvaluated} งวด
+                </div>
+              </div>
+
+              <div className="space-y-1 lg:pl-5">
+                <div className="text-xs text-slate-400">
+                  รวมโต๊ด 35 + กันเบิ้ล 15 ชุด
+                </div>
+                <div className="text-2xl font-mono font-extrabold text-white">
+                  {prediction.wheeling3DBacktest.combined3DWinRatePercent}%
+                </div>
+                <div className="text-[11px] text-slate-400 font-mono">
+                  รวม {prediction.wheeling3DBacktest.combined3DHitCount} งวด (เบิ้ล {prediction.wheeling3DBacktest.double15HitCount})
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Group 1: 3 ตัวโต๊ด 35 ชุด (7x5 Grid) */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-white">
+                  1. ชุด 3 ตัวโต๊ด (35 ชุด · ไม่ซ้ำหลัก C(7,3) · แถวละ 5 ชุด)
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  จับคู่เลขเด่น 7 หลักเป็น 3 ตัวไม่ซ้ำกันครบ 35 ชุด · ครอบคลุม 70% ของกระดานเลข 0–9
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleCopyWheelingGroup('toad35')}
+                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-emerald-300 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {copiedToad35 ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedToad35 ? 'คัดลอก 35 ชุดแล้ว' : 'คัดลอก 35 ชุด'}</span>
+              </button>
+            </div>
+            <div className="grid grid-cols-5 gap-2 font-mono tabular-nums">
+              {prediction.wheeling3D.toad35Sets.map((num3) => (
+                <div
+                  key={`toad35-${num3}`}
+                  className="py-2 rounded-lg bg-slate-950 border border-slate-800 text-center text-sm font-bold text-emerald-300"
+                >
+                  {num3}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Group 2: 3 ตัวกันเบิ้ล 15 ชุด (AAB, ABA, BAA จาก Top 3) */}
+          <div className="border-t border-slate-800 pt-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-white">
+                  2. ชุด 3 ตัวกันเบิ้ล (15 ชุด · AAB, ABA, BAA จาก Top 3)
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  จับคู่เลขเบิ้ลเฉพาะตัวเลขติดอันดับ Top 3 ({prediction.wheeling3D.top3Digits.join(', ')}) ร่วมกับเลขเด่น 7 หลัก 5 คู่เน้น
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleCopyWheelingGroup('double15')}
+                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-sky-300 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {copiedDouble15 ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedDouble15 ? 'คัดลอก 15 ชุดแล้ว' : 'คัดลอก 15 ชุด'}</span>
+              </button>
+            </div>
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 font-mono tabular-nums">
+              {prediction.wheeling3D.double15Sets.map((num3) => (
+                <div
+                  key={`dbl15-${num3}`}
+                  className="py-2 rounded-lg bg-slate-950 border border-slate-800 text-center text-sm font-semibold text-sky-300"
+                >
+                  {num3}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Group 3: วิน 3 ตัวตรง 210 ชุด & Smart Trim Top 60 + Comma-Separated Copy */}
+          <div className="border-t border-slate-800 pt-5 space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold text-white">
+                  3. วิน 3 ตัวตรง 210 ชุด &amp; คัดพิเศษ Smart Trim Top {prediction.wheeling3D.smartTrim60Sets.length} ชุด
+                </h3>
+                <p className="text-[11px] text-slate-400 font-mono tabular-nums">
+                  กรอง 3 ชั้น (เลขดับ/คะแนนต่ำสุด → Sum 10–19 &amp; คู่:คี่ 2:1/1:2 → ดันเลขยืนพื้น) เหลือ {prediction.wheeling3D.smartTrim60Sets.length} ชุด (ประหยัด {210 - prediction.wheeling3D.smartTrim60Sets.length} บ./งวด · เทียบเรท 1,000 บ.)
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setWheelingStraightMode('smart_trim')}
+                    className={`px-3 py-1.5 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      wheelingStraightMode === 'smart_trim'
+                        ? 'bg-emerald-500 text-slate-950'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    คัดพิเศษ ({prediction.wheeling3D.smartTrim60Sets.length} ชุด · {prediction.wheeling3D.smartTrim60Sets.length} บ.)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWheelingStraightMode('full_210')}
+                    className={`px-3 py-1.5 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      wheelingStraightMode === 'full_210'
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    เต็ม 210 ชุด (210 บ.)
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* 200-Draw ROI Comparison: 210 Sets vs Smart Trim Top 60 */}
+            {prediction.wheeling3DBacktest && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:divide-x divide-slate-800 border-y border-slate-800 py-4 tabular-nums">
+                <div className="space-y-1">
+                  <div className="text-xs text-slate-400">
+                    ลงเต็ม 210 ชุด ({prediction.wheeling3DBacktest.totalEvaluated} งวด · 1 บ./ชุด)
+                  </div>
+                  <div className="flex items-baseline gap-2">
+                    <span className={`text-xl font-mono font-extrabold ${prediction.wheeling3DBacktest.full210NetProfitBaht >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                      {prediction.wheeling3DBacktest.full210NetProfitBaht >= 0 ? '+' : ''}
+                      {prediction.wheeling3DBacktest.full210NetProfitBaht.toLocaleString()} บ.
+                    </span>
+                    <span className="text-xs font-mono text-amber-300">
+                      ROI {prediction.wheeling3DBacktest.full210RoiPercent >= 0 ? '+' : ''}
+                      {prediction.wheeling3DBacktest.full210RoiPercent}%
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-400 font-mono">
+                    เข้า {prediction.wheeling3DBacktest.full210HitCount}/{prediction.wheeling3DBacktest.totalEvaluated} งวด ({prediction.wheeling3DBacktest.full210WinRatePercent}%) · ทุน {prediction.wheeling3DBacktest.full210TotalStakeBaht.toLocaleString()} บ.
+                  </div>
+                </div>
+
+                <div className="space-y-1 sm:pl-5">
+                  <div className="text-xs text-slate-400">
+                    Smart Trim Top 60 (เฉลี่ย {prediction.wheeling3DBacktest.smartTrim60AvgSetsCount} ชุด/งวด)
+                  </div>
+                  <div className="flex items-baseline gap-2">
+                    <span className={`text-xl font-mono font-extrabold ${prediction.wheeling3DBacktest.smartTrim60NetProfitBaht >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                      {prediction.wheeling3DBacktest.smartTrim60NetProfitBaht >= 0 ? '+' : ''}
+                      {prediction.wheeling3DBacktest.smartTrim60NetProfitBaht.toLocaleString()} บ.
+                    </span>
+                    <span className="text-xs font-mono text-emerald-300">
+                      ROI {prediction.wheeling3DBacktest.smartTrim60RoiPercent >= 0 ? '+' : ''}
+                      {prediction.wheeling3DBacktest.smartTrim60RoiPercent}%
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-400 font-mono">
+                    เข้า {prediction.wheeling3DBacktest.smartTrim60HitCount}/{prediction.wheeling3DBacktest.totalEvaluated} งวด ({prediction.wheeling3DBacktest.smartTrim60WinRatePercent}%) · ทุน {prediction.wheeling3DBacktest.smartTrim60TotalStakeBaht.toLocaleString()} บ.
+                  </div>
+                </div>
+
+                <div className="space-y-1 sm:pl-5">
+                  <div className="text-xs text-slate-400">
+                    ความคุ้มค่า Smart Trim 60 เทียบ 210 ชุด
+                  </div>
+                  <div className="text-xl font-mono font-extrabold text-sky-300">
+                    ROI {prediction.wheeling3DBacktest.smartTrim60RoiDeltaPercent >= 0 ? '+' : ''}
+                    {prediction.wheeling3DBacktest.smartTrim60RoiDeltaPercent}%
+                  </div>
+                  <div className="text-[11px] text-slate-400 font-mono">
+                    ลดต้นทุนเฉลี่ย {prediction.wheeling3DBacktest.smartTrim60SavingsPerDrawBaht} บ./งวด (ประหยัดทุน {Math.round((prediction.wheeling3DBacktest.smartTrim60SavingsPerDrawBaht / 210) * 100)}%)
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Comma-Separated 1-Click Copy Actions + Ready-to-Paste Box */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="text-xs text-slate-300 font-mono tabular-nums">
+                กำลังแสดง:{' '}
+                <span className="font-bold text-white">
+                  {wheelingStraightMode === 'smart_trim'
+                    ? `ชุดคัดพิเศษ Smart Trim (${prediction.wheeling3D.smartTrim60Sets.length} ชุด · ${prediction.wheeling3D.smartTrim60Sets.length} บาท)`
+                    : `เต็ม 210 ชุด (210 ชุด · 210 บาท)`}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleCopyWheelingGroup('full210_comma')}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-amber-300 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  {copiedFull210Comma ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>{copiedFull210Comma ? 'คัดลอก 210 ชุดแล้ว' : 'คัดลอก 210 ชุด (คั่นด้วย ,)'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleCopyWheelingGroup('smart_trim_comma')}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-xs font-semibold text-emerald-300 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  {copiedSmartTrimComma ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {copiedSmartTrimComma
+                      ? `คัดลอก ${prediction.wheeling3D.smartTrim60Sets.length} ชุดแล้ว`
+                      : `คัดลอกชุดคัดพิเศษ ${prediction.wheeling3D.smartTrim60Sets.length} ชุด (คั่นด้วย ,)`}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-slate-950 border border-slate-800 p-3 space-y-1.5">
+              <div className="text-[11px] text-slate-400">
+                รูปแบบพร้อมวางช่องเลขชุด (คั่นด้วย , ไม่มีช่องว่าง):
+              </div>
+              <div className="font-mono text-xs text-slate-200 break-all leading-relaxed select-all max-h-24 overflow-y-auto tabular-nums">
+                {(wheelingStraightMode === 'smart_trim'
+                  ? prediction.wheeling3D.smartTrim60Sets
+                  : prediction.wheeling3D.straight210Sets
+                ).join(',')}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5 font-mono tabular-nums max-h-56 overflow-y-auto pr-0.5">
+              {(wheelingStraightMode === 'smart_trim'
+                ? prediction.wheeling3D.smartTrim60Sets
+                : prediction.wheeling3D.straight210Sets
+              ).map((num3, idx) => {
+                const isTopPriority =
+                  wheelingStraightMode === 'smart_trim'
+                    ? idx < 12
+                    : prediction.wheeling3D.smartTrim60Sets.slice(0, 12).includes(num3);
+                return (
+                  <div
+                    key={`str-${wheelingStraightMode}-${num3}`}
+                    className={`py-1.5 rounded-md border text-center text-xs font-semibold ${
+                      isTopPriority
+                        ? 'bg-amber-500/10 border-amber-500/40 text-amber-300'
+                        : 'bg-slate-950 border-slate-800 text-slate-200'
+                    }`}
+                  >
+                    {num3}
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>

@@ -24,6 +24,8 @@ import {
   Source4DCategory,
   SumBucketStat,
   WeeklyWinRateItem,
+  Wheeling3DBacktestSummary,
+  Wheeling3DBreakdown,
   Win4StrategyBreakdown
 } from '../types/lottery';
 import { HISTORICAL_DRAWS, THAI_DAY_NAMES, THAI_MONTH_NAMES } from './lotteryHistory.ts';
@@ -1357,6 +1359,7 @@ export function generateConfidenceWeightedSniper4D(
   win4Breakdown: Win4StrategyBreakdown;
   dualWindowMomentum: DualWindowMomentumSummary;
   hedgingBreakdown: HedgingBreakdown;
+  wheeling3D: Wheeling3DBreakdown;
   backupThreeToad: string[];
   backupTwoBack: string[];
   hotOutliersSummary: { positionLabel: string; digit: string; ratioToAvg: number }[];
@@ -1383,12 +1386,12 @@ export function generateConfidenceWeightedSniper4D(
     }
   });
 
-  // Track usage count per position across the 4 Sniper Sets
+  // Track usage count per position across up to 12 Sniper Sets (ranks 1-4 keep strict diversity; ranks 5-12 expand gracefully)
   const usedPosCounts: Record<string, number>[] = [{}, {}, {}, {}];
   const rawSetDigits: [string, string, string, string][] = [];
   const chosen4Ds = new Set<string>();
 
-  for (let setIdx = 0; setIdx < 4; setIdx++) {
+  for (let setIdx = 0; setIdx < 12; setIdx++) {
     const digits: string[] = [];
 
     for (let pos = 0; pos < 4; pos++) {
@@ -1402,7 +1405,18 @@ export function generateConfidenceWeightedSniper4D(
           const currentUses = usedPosCounts[pos][cand.digit] || 0;
           const isAnchorOrOutlier =
             (outlier && cand.digit === outlier.digit) || posAnchors.includes(cand.digit);
-          const maxAllowed = isAnchorOrOutlier ? 2 : 1;
+          const maxAllowed =
+            setIdx < 4
+              ? isAnchorOrOutlier
+                ? 2
+                : 1
+              : setIdx < 8
+                ? isAnchorOrOutlier
+                  ? 3
+                  : 2
+                : isAnchorOrOutlier
+                  ? 4
+                  : 3;
           if (currentUses >= maxAllowed) return false;
           if (pos === 3) {
             const fullNum = `${digits.join('')}${cand.digit}`;
@@ -1425,7 +1439,7 @@ export function generateConfidenceWeightedSniper4D(
         })
         .sort((a, b) => b.combined - a.combined);
 
-      const picked = eligible.length > 0 ? eligible[0].cand : candidates[0];
+      const picked = eligible.length > 0 ? eligible[0].cand : candidates[setIdx % candidates.length];
       digits.push(picked.digit);
       usedPosCounts[pos][picked.digit] = (usedPosCounts[pos][picked.digit] || 0) + 1;
     }
@@ -1433,12 +1447,27 @@ export function generateConfidenceWeightedSniper4D(
     let finalDigits = [...digits] as [string, string, string, string];
     let number4D = finalDigits.join('');
     if (chosen4Ds.has(number4D) || number4D === immediatePrev) {
-      for (const alt of rankedByPos[3]) {
-        const altNum = `${finalDigits[0]}${finalDigits[1]}${finalDigits[2]}${alt.digit}`;
+      let resolvedDup = false;
+      for (const alt3 of rankedByPos[3]) {
+        const altNum = `${finalDigits[0]}${finalDigits[1]}${finalDigits[2]}${alt3.digit}`;
         if (!chosen4Ds.has(altNum) && altNum !== immediatePrev) {
-          finalDigits[3] = alt.digit;
+          finalDigits[3] = alt3.digit;
           number4D = altNum;
+          resolvedDup = true;
           break;
+        }
+      }
+      if (!resolvedDup) {
+        outerResolve: for (const alt2 of rankedByPos[2]) {
+          for (const alt3 of rankedByPos[3]) {
+            const altNum = `${finalDigits[0]}${finalDigits[1]}${alt2.digit}${alt3.digit}`;
+            if (!chosen4Ds.has(altNum) && altNum !== immediatePrev) {
+              finalDigits[2] = alt2.digit;
+              finalDigits[3] = alt3.digit;
+              number4D = altNum;
+              break outerResolve;
+            }
+          }
         }
       }
     }
@@ -1447,15 +1476,16 @@ export function generateConfidenceWeightedSniper4D(
     rawSetDigits.push(finalDigits);
   }
 
-  // Enforce Anchor Digit Lock: every primary positional anchor (Top 3 in BOTH 7-draw & 200-draw)
-  // MUST appear in >= 2 of the 4 elite sets, while keeping all 4 sets unique.
+  // Enforce Anchor Digit Lock on Top 4 elite sets: every primary positional anchor (Top 3 in BOTH 7-draw & 200-draw)
+  // MUST appear in >= 2 of the top 4 elite sets, while keeping all 12 sets unique.
   const lockedAnchorPositions = new Set<string>(); // `${setIdx}:${pos}`
+  const eliteTop4Count = Math.min(4, rawSetDigits.length);
   for (let pos = 0; pos < 4; pos++) {
     const primaryAnchor = dualWindow.anchorDigitsByPos[pos][0];
     if (!primaryAnchor) continue;
 
-    let countAtPos = rawSetDigits.filter((d) => d[pos] === primaryAnchor).length;
-    for (let sIdx = 0; sIdx < rawSetDigits.length && countAtPos < 2; sIdx++) {
+    let countAtPos = rawSetDigits.slice(0, eliteTop4Count).filter((d) => d[pos] === primaryAnchor).length;
+    for (let sIdx = 0; sIdx < eliteTop4Count && countAtPos < 2; sIdx++) {
       if (rawSetDigits[sIdx][pos] === primaryAnchor) {
         lockedAnchorPositions.add(`${sIdx}:${pos}`);
         continue;
@@ -1493,14 +1523,14 @@ export function generateConfidenceWeightedSniper4D(
         }
       }
     }
-    rawSetDigits.forEach((d, sIdx) => {
+    rawSetDigits.slice(0, eliteTop4Count).forEach((d, sIdx) => {
       if (d[pos] === primaryAnchor) lockedAnchorPositions.add(`${sIdx}:${pos}`);
     });
   }
 
-  // Enforce Overall Anchor Digits (Top 3 in BOTH 7-draw & 200-draw overall) appear in >= 2 of the 4 elite sets
+  // Enforce Overall Anchor Digits (Top 3 in BOTH 7-draw & 200-draw overall) appear in >= 2 of the top 4 elite sets
   for (const overallAnchor of dualWindow.anchorDigitsOverall) {
-    let overallCount = rawSetDigits.filter((d) => d.includes(overallAnchor)).length;
+    let overallCount = rawSetDigits.slice(0, eliteTop4Count).filter((d) => d.includes(overallAnchor)).length;
     if (overallCount >= 2) continue;
 
     const bestPosOrder = ([0, 1, 2, 3] as const)
@@ -1511,7 +1541,7 @@ export function generateConfidenceWeightedSniper4D(
       .sort((a, b) => b.sc - a.sc)
       .map((x) => x.p);
 
-    for (let sIdx = 0; sIdx < rawSetDigits.length && overallCount < 2; sIdx++) {
+    for (let sIdx = 0; sIdx < eliteTop4Count && overallCount < 2; sIdx++) {
       if (rawSetDigits[sIdx].includes(overallAnchor)) continue;
       let placed = false;
       for (const p of bestPosOrder) {
@@ -1558,12 +1588,12 @@ export function generateConfidenceWeightedSniper4D(
     const inOptimalSum = sum >= stats.optimalSumMin && sum <= stats.optimalSumMax;
     const isAnchorLocked = anchorDigitNotes.length > 0;
     const confidence = Math.max(
-      76,
+      66,
       Math.min(
         96,
         Math.round(
           94 -
-            setIdx * 3.5 +
+            setIdx * 2.2 +
             (inOptimalSum ? 2 : 0) +
             (outlierNotes.length > 0 ? 1.5 : 0) +
             (isAnchorLocked ? 1.5 : 0)
@@ -1602,12 +1632,13 @@ export function generateConfidenceWeightedSniper4D(
   const sortStr = (s: string) => s.split('').sort().join('');
   const uniqueOrdered = (arr: string[]) => Array.from(new Set(arr));
 
-  // Hedging Breakdown (แตกชุดกันทุน) extracted deterministically from the 4 elite sets
-  const threeDigitFront = uniqueOrdered(sniperSets.map((s) => s.number4D.slice(0, 3)));
-  const threeDigitBack = uniqueOrdered(sniperSets.map((s) => s.number4D.slice(-3)));
+  // Default Hedging Breakdown (แตกชุดกันทุน) extracted deterministically from Default 3-Set Budget (360 Baht)
+  const defaultBudgetSlice = sniperSets.slice(0, 3);
+  const threeDigitFront = uniqueOrdered(defaultBudgetSlice.map((s) => s.number4D.slice(0, 3)));
+  const threeDigitBack = uniqueOrdered(defaultBudgetSlice.map((s) => s.number4D.slice(-3)));
   const threeDigitAllUnique = uniqueOrdered([...threeDigitFront, ...threeDigitBack]);
-  const twoDigitFront = uniqueOrdered(sniperSets.map((s) => s.number4D.slice(0, 2)));
-  const twoDigitBack = uniqueOrdered(sniperSets.map((s) => s.number4D.slice(-2)));
+  const twoDigitFront = uniqueOrdered(defaultBudgetSlice.map((s) => s.number4D.slice(0, 2)));
+  const twoDigitBack = uniqueOrdered(defaultBudgetSlice.map((s) => s.number4D.slice(-2)));
   const twoDigitAllUnique = uniqueOrdered([...twoDigitFront, ...twoDigitBack]);
 
   const hedgingBreakdown: HedgingBreakdown = {
@@ -1932,12 +1963,252 @@ export function generateConfidenceWeightedSniper4D(
     rationale: `คัดแกนวิน 4 ตัว [ ${coreDigits4.join(' - ')} ] ด้วย Adaptive 22 แหล่ง + Markov คู่เลข (โซนแต้ม 3 ตัว ${markov.optimal3DSumMin}–${markov.optimal3DSumMax}) → แตก 24 ชุดเล่นร่วมกับ 4 ชุดเน้น`
   };
 
+  // ================= 7-DIGIT 3D WHEELING ENGINE (วิน 7 หลักเป็น 3 ตัว & Smart Trim Top 60) =================
+  // 1. Select 7 distinct core digits (70% board coverage) from Dual-Window (60/40) + 22-source aggregate scores
+  const coreDigits7Ranked: string[] = [];
+  for (const oa of dualWindow.anchorDigitsOverall) {
+    if (!coreDigits7Ranked.includes(oa) && coreDigits7Ranked.length < 7) coreDigits7Ranked.push(oa);
+  }
+  for (const item of digitAggregateScores) {
+    if (!coreDigits7Ranked.includes(item.digit) && coreDigits7Ranked.length < 7) coreDigits7Ranked.push(item.digit);
+  }
+  const coreDigits7 = [...coreDigits7Ranked].sort((a, b) => Number(a) - Number(b));
+  const coreSet7 = new Set(coreDigits7);
+  const top3Digits = coreDigits7Ranked.slice(0, 3);
+
+  // 2. 35 non-repeating 3-digit toad combinations C(7,3) = 35
+  const toad35Sets: string[] = [];
+  for (let i = 0; i < coreDigits7.length; i++) {
+    for (let j = i + 1; j < coreDigits7.length; j++) {
+      for (let k = j + 1; k < coreDigits7.length; k++) {
+        toad35Sets.push(`${coreDigits7[i]}${coreDigits7[j]}${coreDigits7[k]}`);
+      }
+    }
+  }
+
+  // 3. All 210 non-repeating 3-digit straight permutations P(7,3) = 7 * 6 * 5 = 210
+  const recent20ForKill = sortedForCycle.slice(0, 20);
+  const overallAnchorSet = new Set(dualWindow.anchorDigitsOverall);
+
+  const inspectPosKillAndDead = (posIdx: 1 | 2 | 3) => {
+    const posAnchors = new Set(dualWindow.anchorDigitsByPos[posIdx]);
+    const seenInRecent20 = new Set(
+      recent20ForKill
+        .map((d) => d.number4D[posIdx])
+        .filter((ch) => typeof ch === 'string' && /^\d$/.test(ch))
+    );
+    const deadInCore = coreDigits7.filter(
+      (dg) => !seenInRecent20.has(dg) && !posAnchors.has(dg)
+    );
+    const deadAllDigits = coreDigits7.filter((dg) => !seenInRecent20.has(dg));
+    const deadFallback =
+      deadAllDigits.length > 0
+        ? deadAllDigits
+        : Array.from({ length: 10 }, (_, i) => String(i)).filter((dg) => !seenInRecent20.has(dg));
+
+    // Bottom 2 lowest-scoring digits inside coreDigits7 at this 3D position (excluding positional anchors)
+    const ascCore = [...rankedByPos[posIdx]]
+      .filter((x) => coreSet7.has(x.digit) && !posAnchors.has(x.digit))
+      .sort((a, b) => a.score - b.score || a.digit.localeCompare(b.digit));
+    const bottom2Core = ascCore.slice(0, 2).map((x) => x.digit);
+
+    const killDigits = Array.from(new Set([...deadInCore, ...bottom2Core])).slice(0, 2);
+    return {
+      deadDigits: deadFallback.slice(0, 3),
+      killDigits
+    };
+  };
+
+  const posInfoH = inspectPosKillAndDead(1);
+  const posInfoT = inspectPosKillAndDead(2);
+  const posInfoU = inspectPosKillAndDead(3);
+
+  const killHSet = new Set(posInfoH.killDigits);
+  const killTSet = new Set(posInfoT.killDigits);
+  const killUSet = new Set(posInfoU.killDigits);
+
+  const posAnchors1 = new Set(dualWindow.anchorDigitsByPos[1]);
+  const posAnchors2 = new Set(dualWindow.anchorDigitsByPos[2]);
+  const posAnchors3 = new Set(dualWindow.anchorDigitsByPos[3]);
+  const anyAnchorDigits = new Set([
+    ...dualWindow.anchorDigitsOverall,
+    ...dualWindow.anchorDigitsByPos[1],
+    ...dualWindow.anchorDigitsByPos[2],
+    ...dualWindow.anchorDigitsByPos[3]
+  ]);
+
+  interface Perm210Candidate {
+    num3: string;
+    sum: number;
+    passLayer1: boolean;
+    passLayer2: boolean;
+    baseScore: number;
+    anchorBoostedScore: number;
+    hasAnchor: boolean;
+  }
+
+  const all210Perms: Perm210Candidate[] = [];
+  for (let i = 0; i < coreDigits7.length; i++) {
+    for (let j = 0; j < coreDigits7.length; j++) {
+      if (j === i) continue;
+      for (let k = 0; k < coreDigits7.length; k++) {
+        if (k === i || k === j) continue;
+        const d1 = coreDigits7[i];
+        const d2 = coreDigits7[j];
+        const d3 = coreDigits7[k];
+        const n1 = Number(d1);
+        const n2 = Number(d2);
+        const n3 = Number(d3);
+        const sum = n1 + n2 + n3;
+        const evenCount = (n1 % 2 === 0 ? 1 : 0) + (n2 % 2 === 0 ? 1 : 0) + (n3 % 2 === 0 ? 1 : 0);
+
+        // Layer 1: Positional dead & bottom-2 kill inside coreDigits7
+        const passLayer1 = !killHSet.has(d1) && !killTSet.has(d2) && !killUSet.has(d3);
+        // Layer 2: Sum 10-19 AND Even:Odd parity strictly 2:1 or 1:2 (evenCount === 1 || evenCount === 2)
+        const passLayer2 = sum >= 10 && sum <= 19 && (evenCount === 1 || evenCount === 2);
+
+        // Layer 3: Anchor Digit bonus
+        const uniqueDigits = Array.from(new Set([d1, d2, d3]));
+        const overallAnchorHits = uniqueDigits.filter((dg) => overallAnchorSet.has(dg)).length;
+        const positionalAnchorHits =
+          (posAnchors1.has(d1) ? 1 : 0) +
+          (posAnchors2.has(d2) ? 1 : 0) +
+          (posAnchors3.has(d3) ? 1 : 0);
+        const hasAnchor =
+          uniqueDigits.some((dg) => anyAnchorDigits.has(dg)) || positionalAnchorHits > 0;
+        const baseScore = scoreThreeDigitPermutation(d1, d2, d3);
+        const anchorBonus = overallAnchorHits * 8.5 + positionalAnchorHits * 5.5;
+
+        all210Perms.push({
+          num3: `${d1}${d2}${d3}`,
+          sum,
+          passLayer1,
+          passLayer2,
+          baseScore,
+          anchorBoostedScore: baseScore + anchorBonus,
+          hasAnchor
+        });
+      }
+    }
+  }
+
+  const straight210Sets = [...all210Perms]
+    .sort((a, b) => b.baseScore - a.baseScore || a.num3.localeCompare(b.num3))
+    .map((p) => p.num3);
+
+  const afterLayer1Perms = all210Perms.filter((p) => p.passLayer1);
+  const afterLayer2Perms = afterLayer1Perms
+    .filter((p) => p.passLayer2)
+    .sort((a, b) => b.anchorBoostedScore - a.anchorBoostedScore || a.num3.localeCompare(b.num3));
+
+  const sumParityFallbackPerms = all210Perms
+    .filter((p) => p.passLayer2 && !p.passLayer1)
+    .sort((a, b) => b.anchorBoostedScore - a.anchorBoostedScore || a.num3.localeCompare(b.num3));
+
+  const remainingAnchorFirstPerms = all210Perms
+    .filter((p) => !p.passLayer2)
+    .sort((a, b) => b.anchorBoostedScore - a.anchorBoostedScore || a.num3.localeCompare(b.num3));
+
+  // Target Top 60 sets (guarantee 55-60 sets deterministically)
+  const smartTrim60List: Perm210Candidate[] = [];
+  const usedTrim60 = new Set<string>();
+  const targetTrimCap = 60;
+
+  for (const cand of afterLayer2Perms) {
+    if (smartTrim60List.length >= targetTrimCap) break;
+    if (!usedTrim60.has(cand.num3)) {
+      usedTrim60.add(cand.num3);
+      smartTrim60List.push(cand);
+    }
+  }
+  if (smartTrim60List.length < 55) {
+    for (const cand of [...sumParityFallbackPerms, ...remainingAnchorFirstPerms]) {
+      if (smartTrim60List.length >= targetTrimCap) break;
+      if (!usedTrim60.has(cand.num3)) {
+        usedTrim60.add(cand.num3);
+        smartTrim60List.push(cand);
+      }
+    }
+  }
+
+  const smartTrim60Sets = smartTrim60List.map((p) => p.num3);
+  const anchorMatchedInTop60Count =
+    anyAnchorDigits.size > 0
+      ? smartTrim60List.filter((p) => p.hasAnchor).length
+      : smartTrim60List.filter((p) => top3Digits.some((td) => p.num3.includes(td))).length;
+
+  // 4. 15 double sets (AAB, ABA, BAA) anchored by Top 3 digits paired in coreDigits7 (5 top pairs x 3 = 15)
+  const doublePairCandidates: { a: string; b: string; pairScore: number }[] = [];
+  for (const a of top3Digits) {
+    for (const b of coreDigits7) {
+      if (a === b) continue;
+      const pairScore =
+        scoreThreeDigitPermutation(a, a, b) +
+        scoreThreeDigitPermutation(a, b, a) +
+        scoreThreeDigitPermutation(b, a, a);
+      doublePairCandidates.push({ a, b, pairScore });
+    }
+  }
+  doublePairCandidates.sort((x, y) => y.pairScore - x.pairScore);
+
+  const selectedDoublePairs: { a: string; b: string; pairScore: number }[] = [];
+  const selectedPairKeys = new Set<string>();
+  // Guarantee each Top 3 digit is represented first
+  for (const a of top3Digits) {
+    const bestForA = doublePairCandidates.find((p) => p.a === a && !selectedPairKeys.has(`${p.a}${p.b}`));
+    if (bestForA) {
+      selectedDoublePairs.push(bestForA);
+      selectedPairKeys.add(`${bestForA.a}${bestForA.b}`);
+    }
+  }
+  // Fill remaining up to 5 pairs -> 5 * 3 = 15 unique double sets
+  for (const p of doublePairCandidates) {
+    if (selectedDoublePairs.length >= 5) break;
+    const key = `${p.a}${p.b}`;
+    if (!selectedPairKeys.has(key)) {
+      selectedDoublePairs.push(p);
+      selectedPairKeys.add(key);
+    }
+  }
+  const double15Sets: string[] = [];
+  for (const p of selectedDoublePairs) {
+    double15Sets.push(`${p.a}${p.a}${p.b}`, `${p.a}${p.b}${p.a}`, `${p.b}${p.a}${p.a}`);
+  }
+
+  const wheeling3D: Wheeling3DBreakdown = {
+    coreDigits7,
+    coreDigits7Ranked,
+    top3Digits,
+    toad35Sets,
+    straight210Sets,
+    smartTrim60Sets,
+    double15Sets,
+    deadDigitsByPos: {
+      hundred: posInfoH.deadDigits,
+      ten: posInfoT.deadDigits,
+      unit: posInfoU.deadDigits
+    },
+    smartTrimKillByPos: {
+      hundred: posInfoH.killDigits,
+      ten: posInfoT.killDigits,
+      unit: posInfoU.killDigits
+    },
+    filterFunnel: {
+      totalPermutations: all210Perms.length,
+      afterLayer1DeadKillCount: afterLayer1Perms.length,
+      afterLayer2SumParityCount: afterLayer2Perms.length,
+      selectedSmartTrimCount: smartTrim60Sets.length,
+      anchorMatchedInTop60Count
+    }
+  };
+
   return {
     sniperSets,
     superNumber4D,
     win4Breakdown,
     dualWindowMomentum,
     hedgingBreakdown,
+    wheeling3D,
     backupThreeToad,
     backupTwoBack,
     hotOutliersSummary,
@@ -2021,6 +2292,14 @@ export function evaluateMultiRegimeBacktest(
   let nearMissDraws = 0;
   let coldMissDraws = 0;
 
+  // Causal 200-draw metrics for 7-Digit 3D Wheeling Engine
+  let toad35HitCount = 0;
+  let double15HitCount = 0;
+  let combined3DHitCount = 0;
+  let full210HitCount = 0;
+  let smartTrim60HitCount = 0;
+  let smartTrim60TotalStakeBaht = 0;
+
   const auditChrono: Backtest4DAuditRow[] = [];
   const equityCurve: { index: number; label: string; cumulativeProfit: number }[] = [];
   const weeklyMap = new Map<string, WeeklyWinRateItem>();
@@ -2029,7 +2308,7 @@ export function evaluateMultiRegimeBacktest(
   const sourceHitEma = Array(22).fill(0.25);
   const sourceTotalHits = Array(22).fill(0);
 
-  // First pass helper: natural losing/cold baseline using full 4-set baseline
+  // First pass helper: natural losing/cold baseline
   const sortStr = (s: string) => s.split('').sort().join('');
   const tuning = LOTTERY_TUNING_PROFILE[lotteryType];
 
@@ -2047,13 +2326,27 @@ export function evaluateMultiRegimeBacktest(
     });
 
     const isWin4Mode = LOTTERY_4D_META_MAP[lotteryType]?.strategyMode === 'win4_3d';
-    const { sniperSets, superNumber4D, win4Breakdown, rawSourceDigits22 } = generateConfidenceWeightedSniper4D(
+    const { sniperSets, superNumber4D, win4Breakdown, wheeling3D, rawSourceDigits22 } = generateConfidenceWeightedSniper4D(
       priorPool,
       lotteryType,
       targetDraw.dayOfWeek,
       currentMultipliers,
       sourceTotalHits
     );
+
+    // Causal 7-Digit 3D Wheeling Evaluation against actual last-3 digits
+    const targetLast3 = targetDraw.number4D.slice(-3);
+    const targetLast3Sorted = sortStr(targetLast3);
+    const hitToad35 = wheeling3D.toad35Sets.includes(targetLast3Sorted);
+    const hitDouble15 = wheeling3D.double15Sets.includes(targetLast3);
+    const hitFull210 = wheeling3D.straight210Sets.includes(targetLast3);
+    const hitSmartTrim60 = wheeling3D.smartTrim60Sets.includes(targetLast3);
+    if (hitToad35) toad35HitCount++;
+    if (hitDouble15) double15HitCount++;
+    if (hitToad35 || hitDouble15) combined3DHitCount++;
+    if (hitFull210) full210HitCount++;
+    if (hitSmartTrim60) smartTrim60HitCount++;
+    smartTrim60TotalStakeBaht += wheeling3D.smartTrim60Sets.length;
 
     // Determine causal Circuit Breaker state BEFORE placing bet on this draw
     // Never stop on 3 misses if still having near-misses; scale down to 1 set (120 Baht) instead!
@@ -2062,19 +2355,19 @@ export function evaluateMultiRegimeBacktest(
       : 2.5;
 
     let stateAtDraw: CircuitBreakerState = 'normal';
-    let setsPlayedCount = 4;
+    let setsPlayedCount = 3; // Default 3-Set Elite Strategy (360 Baht)
 
     if (coldStreakWithoutNearMiss > Math.max(tuning.coldPauseMinStreak, Math.ceil(currentNaturalColdAvg) + 1)) {
       stateAtDraw = 'red_pause';
       setsPlayedCount = 1;
     } else if (consecutiveMisses >= 2) {
       stateAtDraw = 'yellow_nearmiss';
-      setsPlayedCount = 1; // Defensive Scaling: 4 sets -> 1 set (120 Baht)
+      setsPlayedCount = 1; // Defensive Scaling: 3 sets -> 1 set (120 Baht)
     }
 
     const candidateSetsAll = isWin4Mode
       ? win4Breakdown.threeDigitStraightSets
-      : sniperSets.map((s) => s.number4D);
+      : sniperSets.slice(0, 4).map((s) => s.number4D);
 
     const activeSets = candidateSetsAll.slice(0, setsPlayedCount);
     const stakeBaht = stateAtDraw === 'red_pause' ? 0 : setsPlayedCount * unitCost;
@@ -2361,12 +2654,12 @@ export function evaluateMultiRegimeBacktest(
 
   let cbStatus: CircuitBreakerState = 'normal';
   let cbTitle = 'ปกติ — สูตรเดินหน้าเสถียร';
-  let cbBadge = 'สถานะสีเขียว · เต็มพอร์ต 4 ชุด';
-  let recSets = 4;
-  let recBudget = 480;
+  let cbBadge = 'สถานะสีเขียว · เดินหน้าตามงบแนะนำ (ค่าเริ่มต้น 3 ชุด)';
+  let recSets = 3;
+  let recBudget = 360;
   let defRec = isWin4Preview
-    ? `เดินหน้าวิน 4 ตัว [ ${latestPredictionPreview.win4Breakdown.coreDigits4.join('-')} ] แตก 3 ตัวตรง 24 ชุด เล่นร่วมกับ 4 ชุดเน้น [ ${latestPredictionPreview.win4Breakdown.threeDigitStraightSets.join(' · ')} ] (480 บ.)`
-    : `เดินหน้าครบ 4 ชุดเจาะตรง (480 บ.) เน้น Super Number ${focusHeadlineNum}`;
+    ? `เดินหน้าวิน 4 ตัว [ ${latestPredictionPreview.win4Breakdown.coreDigits4.join('-')} ] แตก 3 ตัวตรง 24 ชุด เล่นร่วมกับชุดเน้น (360 บ.)`
+    : `เดินหน้า 3 ชุดเจาะตรงค่าเริ่มต้น (360 บ.) เน้น Super Number ${focusHeadlineNum}`;
   let cbReason = `ไม่มีช่วงหลุดขาดสะสมผิดปกติ (หลุดติดต่อกันล่าสุด ${consecutiveMisses} งวด / ค่าเฉลี่ยธรรมชาติของ${LOTTERY_4D_META_MAP[lotteryType].shortName} อยู่ที่ ${naturalLosingStreakAvg} งวด)`;
 
   if (coldStreakWithoutNearMiss > Math.max(tuning.coldPauseMinStreak, Math.ceil(naturalColdStreakAvg) + 1)) {
@@ -2383,7 +2676,7 @@ export function evaluateMultiRegimeBacktest(
     cbBadge = 'สถานะสีเหลือง · ลดขนาดพอร์ตอัตโนมัติ (1 ชุด 120 บ.)';
     recSets = 1;
     recBudget = 120;
-    defRec = `ลดพอร์ตจาก 4 ชุด → เหลือ 1 ชุดเม็ดเดียว [${focusHeadlineNum}] (120 บ.) + เล่น 2 ตัวท้าย (${latestPredictionPreview.win4Breakdown.twoDigitNoDouble12.slice(0, 4).join(', ')}) / 3 ตัวโต๊ด (${latestPredictionPreview.win4Breakdown.threeDigitToadSets.slice(0, 2).join(', ')}) เน้นประคองทุน`;
+    defRec = `ลดพอร์ตเหลือ 1 ชุดเม็ดเดียว [${focusHeadlineNum}] (120 บ.) + เล่น 2 ตัวท้าย (${latestPredictionPreview.win4Breakdown.twoDigitNoDouble12.slice(0, 4).join(', ')}) / 3 ตัวโต๊ด (${latestPredictionPreview.win4Breakdown.threeDigitToadSets.slice(0, 2).join(', ')}) เน้นประคองทุน`;
     cbReason = `แม้ยังไม่เข้าเต็มใน ${consecutiveMisses} งวดล่าสุด แต่ยังพบอาการเฉียด (Near-Miss) ${recentNearMissCount}/3 งวด (ติดเลขตรง 2 ตัวขึ้นไป) ระบบจึงไม่สั่งหยุดทิ้งโอกาส แต่ปรับลดงบเหลือ 120 บ. เพื่อเกาะรอบเข้าเป้า`;
   }
 
@@ -2410,6 +2703,57 @@ export function evaluateMultiRegimeBacktest(
   const netProfitBaht = totalPayoutBaht - totalStakedBaht;
   const roiPercent = totalStakedBaht > 0 ? Math.round((netProfitBaht / totalStakedBaht) * 1000) / 10 : 0;
 
+  const toad35WinRatePercent = Math.round((toad35HitCount / totalEval) * 1000) / 10;
+  const double15WinRatePercent = Math.round((double15HitCount / totalEval) * 1000) / 10;
+  const combined3DWinRatePercent = Math.round((combined3DHitCount / totalEval) * 1000) / 10;
+
+  const full210WinRatePercent = Math.round((full210HitCount / totalEval) * 1000) / 10;
+  const full210TotalStakeBaht = 210 * auditChrono.length;
+  const full210TotalPayoutBaht = full210HitCount * 1000;
+  const full210NetProfitBaht = full210TotalPayoutBaht - full210TotalStakeBaht;
+  const full210RoiPercent =
+    full210TotalStakeBaht > 0
+      ? Math.round((full210NetProfitBaht / full210TotalStakeBaht) * 1000) / 10
+      : 0;
+
+  const smartTrim60WinRatePercent = Math.round((smartTrim60HitCount / totalEval) * 1000) / 10;
+  const smartTrim60AvgSetsCount = Math.round((smartTrim60TotalStakeBaht / totalEval) * 10) / 10;
+  const smartTrim60TotalPayoutBaht = smartTrim60HitCount * 1000;
+  const smartTrim60NetProfitBaht = smartTrim60TotalPayoutBaht - smartTrim60TotalStakeBaht;
+  const smartTrim60RoiPercent =
+    smartTrim60TotalStakeBaht > 0
+      ? Math.round((smartTrim60NetProfitBaht / smartTrim60TotalStakeBaht) * 1000) / 10
+      : 0;
+  const smartTrim60RoiDeltaPercent = Math.round((smartTrim60RoiPercent - full210RoiPercent) * 10) / 10;
+  const smartTrim60SavingsPerDrawBaht = Math.round((210 - smartTrim60AvgSetsCount) * 10) / 10;
+
+  const wheeling3DBacktest: Wheeling3DBacktestSummary = {
+    totalEvaluated: auditChrono.length,
+    toad35HitCount,
+    toad35WinRatePercent,
+    double15HitCount,
+    double15WinRatePercent,
+    combined3DHitCount,
+    combined3DWinRatePercent,
+    sniper4DWinRatePercent: winRatePercent,
+    advantageDeltaPercent: Math.round((toad35WinRatePercent - winRatePercent) * 10) / 10,
+    full210HitCount,
+    full210WinRatePercent,
+    full210TotalStakeBaht,
+    full210TotalPayoutBaht,
+    full210NetProfitBaht,
+    full210RoiPercent,
+    smartTrim60HitCount,
+    smartTrim60WinRatePercent,
+    smartTrim60AvgSetsCount,
+    smartTrim60TotalStakeBaht,
+    smartTrim60TotalPayoutBaht,
+    smartTrim60NetProfitBaht,
+    smartTrim60RoiPercent,
+    smartTrim60RoiDeltaPercent,
+    smartTrim60SavingsPerDrawBaht
+  };
+
   return {
     lotteryType,
     totalEvaluated: auditChrono.length,
@@ -2434,6 +2778,7 @@ export function evaluateMultiRegimeBacktest(
     consistencyScore,
     weeklyBreakdown,
     circuitBreaker,
+    wheeling3DBacktest,
     equityCurve,
     auditRows: latestAuditNewestFirst,
     calibratedSourceMultipliers: finalSourceMultipliers,
@@ -2466,6 +2811,32 @@ export function build4DPredictionSummary(
     backtest.calibratedSourceRecentHits
   );
   const cb = backtest.circuitBreaker;
+  const wheeling3DBacktest: Wheeling3DBacktestSummary = backtest.wheeling3DBacktest || {
+    totalEvaluated: backtest.totalEvaluated,
+    toad35HitCount: 0,
+    toad35WinRatePercent: 0,
+    double15HitCount: 0,
+    double15WinRatePercent: 0,
+    combined3DHitCount: 0,
+    combined3DWinRatePercent: 0,
+    sniper4DWinRatePercent: backtest.winRatePercent,
+    advantageDeltaPercent: 0,
+    full210HitCount: 0,
+    full210WinRatePercent: 0,
+    full210TotalStakeBaht: 0,
+    full210TotalPayoutBaht: 0,
+    full210NetProfitBaht: 0,
+    full210RoiPercent: 0,
+    smartTrim60HitCount: 0,
+    smartTrim60WinRatePercent: 0,
+    smartTrim60AvgSetsCount: 0,
+    smartTrim60TotalStakeBaht: 0,
+    smartTrim60TotalPayoutBaht: 0,
+    smartTrim60NetProfitBaht: 0,
+    smartTrim60RoiPercent: 0,
+    smartTrim60RoiDeltaPercent: 0,
+    smartTrim60SavingsPerDrawBaht: 0
+  };
 
   return {
     lotteryType,
@@ -2479,6 +2850,8 @@ export function build4DPredictionSummary(
     win4Breakdown: sniperData.win4Breakdown,
     dualWindowMomentum: sniperData.dualWindowMomentum,
     hedgingBreakdown: sniperData.hedgingBreakdown,
+    wheeling3D: sniperData.wheeling3D,
+    wheeling3DBacktest,
     backupThreeToad: sniperData.backupThreeToad,
     backupTwoBack: sniperData.backupTwoBack,
     hotOutliersSummary: sniperData.hotOutliersSummary,
@@ -2493,8 +2866,8 @@ export function build4DPredictionSummary(
     deepAnalysis: sniperData.deepAnalysis,
     narrative:
       meta.strategyMode === 'win4_3d'
-        ? `สังเคราะห์ Pure Math 100% (${sniperData.sources22.length} แหล่ง · Dual-Window 60/40) · แกนวิน 4 ตัว [ ${sniperData.win4Breakdown.coreDigits4.join(' - ')} ] แตก 3 ตัวตรง 24 ชุด & 4 ชุดเน้น (${sniperData.win4Breakdown.megaThreeStraight}) · สถานะพอร์ต: ${cb.statusBadgeText}`
-        : `สังเคราะห์ Pure Math 100% (${sniperData.sources22.length} แหล่ง · Dual-Window 60/40) · Super Number 4D: ${sniperData.superNumber4D} (ชนเฉลี่ย ${sniperData.deepAnalysis.averageAgreementOutOf22}/22 แหล่ง) · สถานะพอร์ต: ${cb.statusBadgeText}`,
+        ? `สังเคราะห์ Pure Math 100% (${sniperData.sources22.length} แหล่ง · Dual-Window 60/40) · แกนวิน 4 ตัว [ ${sniperData.win4Breakdown.coreDigits4.join(' - ')} ] & วิน 7 หลักแตก 3 ตัว (${sniperData.wheeling3D.coreDigits7.join('-')}) · สถานะพอร์ต: ${cb.statusBadgeText}`
+        : `สังเคราะห์ Pure Math 100% (${sniperData.sources22.length} แหล่ง · Dual-Window 60/40) · Super Number 4D: ${sniperData.superNumber4D} & วิน 7 หลักแตก 3 ตัว (${sniperData.wheeling3D.coreDigits7.join('-')}) · สถานะพอร์ต: ${cb.statusBadgeText}`,
     generatedAt: new Date().toISOString()
   };
 }

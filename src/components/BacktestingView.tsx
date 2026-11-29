@@ -305,6 +305,99 @@ export const BacktestingView: React.FC<BacktestingViewProps> = ({
         </div>
       </div>
 
+      {/* 7-Digit 3D Wheeling ROI Comparison (210 Sets vs Smart Trim Top 60) */}
+      {report.wheeling3DBacktest && (
+        <div className="rounded-2xl bg-slate-900/75 border border-slate-800 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+            <div>
+              <div className="text-xs font-medium text-amber-400">
+                7-Digit 3D Wheeling Backtest ({report.wheeling3DBacktest.totalEvaluated} งวด · ทุน 1 บ./ชุด · จ่าย 1,000 บ.)
+              </div>
+              <h3 className="text-base font-bold text-white">
+                เปรียบเทียบกำไร-ขาดทุนสุทธิ (ROI): วินเต็ม 210 ชุด vs คัดพิเศษ Smart Trim 60 ชุด
+              </h3>
+            </div>
+            <div className="text-xs font-mono tabular-nums text-emerald-300">
+              โต๊ด 35 ชุดเข้า {report.wheeling3DBacktest.toad35HitCount}/{report.wheeling3DBacktest.totalEvaluated} งวด ({report.wheeling3DBacktest.toad35WinRatePercent}%) · กันเบิ้ล 15 เข้า {report.wheeling3DBacktest.double15HitCount} งวด
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs tabular-nums">
+              <thead>
+                <tr className="border-b border-slate-800 text-slate-400 bg-slate-950/60">
+                  <th className="py-2.5 px-3 font-medium">กลยุทธ์ 3 ตัวตรง (7 หลัก)</th>
+                  <th className="py-2.5 px-3 font-medium text-right">ชุด/งวด</th>
+                  <th className="py-2.5 px-3 font-medium text-right">เข้าตรง (งวด / %)</th>
+                  <th className="py-2.5 px-3 font-medium text-right">ทุนรวม</th>
+                  <th className="py-2.5 px-3 font-medium text-right">รับรวม (1,000x)</th>
+                  <th className="py-2.5 px-3 font-medium text-right">กำไร/ขาดทุนสุทธิ</th>
+                  <th className="py-2.5 px-3 font-medium text-right">ROI (%)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/70 font-mono">
+                <tr className="hover:bg-slate-950/50">
+                  <td className="py-2.5 px-3 font-sans font-semibold text-slate-200">
+                    ลงเต็ม 210 ชุดตรง (P(7,3))
+                  </td>
+                  <td className="py-2.5 px-3 text-right text-slate-300">210</td>
+                  <td className="py-2.5 px-3 text-right text-amber-300">
+                    {report.wheeling3DBacktest.full210HitCount} ({report.wheeling3DBacktest.full210WinRatePercent}%)
+                  </td>
+                  <td className="py-2.5 px-3 text-right text-slate-300">
+                    {report.wheeling3DBacktest.full210TotalStakeBaht.toLocaleString()} บ.
+                  </td>
+                  <td className="py-2.5 px-3 text-right text-slate-200">
+                    {report.wheeling3DBacktest.full210TotalPayoutBaht.toLocaleString()} บ.
+                  </td>
+                  <td className={`py-2.5 px-3 text-right font-bold ${report.wheeling3DBacktest.full210NetProfitBaht >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    {report.wheeling3DBacktest.full210NetProfitBaht >= 0 ? '+' : ''}
+                    {report.wheeling3DBacktest.full210NetProfitBaht.toLocaleString()} บ.
+                  </td>
+                  <td className={`py-2.5 px-3 text-right font-bold ${report.wheeling3DBacktest.full210RoiPercent >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    {report.wheeling3DBacktest.full210RoiPercent >= 0 ? '+' : ''}
+                    {report.wheeling3DBacktest.full210RoiPercent}%
+                  </td>
+                </tr>
+                <tr className="hover:bg-slate-950/50 bg-emerald-950/15">
+                  <td className="py-2.5 px-3 font-sans font-semibold text-emerald-300">
+                    คัดพิเศษ Smart Trim Top 60 (กรอง 3 ชั้น)
+                  </td>
+                  <td className="py-2.5 px-3 text-right text-emerald-300">
+                    {report.wheeling3DBacktest.smartTrim60AvgSetsCount}
+                  </td>
+                  <td className="py-2.5 px-3 text-right text-emerald-300">
+                    {report.wheeling3DBacktest.smartTrim60HitCount} ({report.wheeling3DBacktest.smartTrim60WinRatePercent}%)
+                  </td>
+                  <td className="py-2.5 px-3 text-right text-slate-200">
+                    {report.wheeling3DBacktest.smartTrim60TotalStakeBaht.toLocaleString()} บ.
+                  </td>
+                  <td className="py-2.5 px-3 text-right text-white">
+                    {report.wheeling3DBacktest.smartTrim60TotalPayoutBaht.toLocaleString()} บ.
+                  </td>
+                  <td className={`py-2.5 px-3 text-right font-bold ${report.wheeling3DBacktest.smartTrim60NetProfitBaht >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    {report.wheeling3DBacktest.smartTrim60NetProfitBaht >= 0 ? '+' : ''}
+                    {report.wheeling3DBacktest.smartTrim60NetProfitBaht.toLocaleString()} บ.
+                  </td>
+                  <td className={`py-2.5 px-3 text-right font-bold ${report.wheeling3DBacktest.smartTrim60RoiPercent >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    {report.wheeling3DBacktest.smartTrim60RoiPercent >= 0 ? '+' : ''}
+                    {report.wheeling3DBacktest.smartTrim60RoiPercent}%
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div className="text-[11px] text-slate-400 font-mono tabular-nums flex flex-wrap items-center justify-between gap-2">
+            <span>
+              ส่วนต่าง ROI (Smart Trim 60 เทียบ 210 ชุด): <strong className="text-sky-300">{report.wheeling3DBacktest.smartTrim60RoiDeltaPercent >= 0 ? '+' : ''}{report.wheeling3DBacktest.smartTrim60RoiDeltaPercent}%</strong>
+            </span>
+            <span>
+              ประหยัดต้นทุนเฉลี่ย <strong className="text-emerald-300">{report.wheeling3DBacktest.smartTrim60SavingsPerDrawBaht} บ./งวด</strong> ({Math.round((report.wheeling3DBacktest.smartTrim60SavingsPerDrawBaht / 210) * 100)}%)
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Equity Curve + Weekly Breakdown */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Equity Curve */}

@@ -18,6 +18,7 @@ import {
   RotateCcw,
   Sparkles
 } from 'lucide-react';
+import { copyTextSafely } from '../utils/clipboard';
 
 interface StatisticsViewProps {
   draws: LotteryDraw4D[];
@@ -203,12 +204,12 @@ export const StatisticsView: React.FC<StatisticsViewProps> = ({ draws, lotteryTy
     URL.revokeObjectURL(url);
   };
 
-  const handleCopyTopSets = () => {
+  const handleCopyTopSets = async () => {
     const text =
       filterMode === '3d'
         ? filtered3DCandidates.slice(0, 50).map((c) => c.number3D).join(', ')
         : filteredCandidates.slice(0, 50).map((c) => c.number4D).join(', ');
-    navigator.clipboard.writeText(text);
+    await copyTextSafely(text);
     setCopiedTop(true);
     setTimeout(() => setCopiedTop(false), 2000);
   };

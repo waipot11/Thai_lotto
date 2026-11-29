@@ -24,6 +24,13 @@ import {
   PostDrawScorecard,
   TelegramConfig
 } from './src/types/lottery.ts';
+import {
+  chunkTelegramHtmlSections,
+  escapeTelegramHtml,
+  formatTelegramSectionHtml,
+  splitLongTelegramMessage,
+  stripTelegramHtml
+} from './src/utils/telegramFormat.ts';
 
 dotenv.config();
 
@@ -71,7 +78,7 @@ let drawsStore: Record<Lottery4DType, LotteryDraw4D[]> = getAllDefault4DStore();
 let telegramConfig: TelegramConfig = {
   isTelegramEnabled: true,
   scheduleMode: 'per_lottery_offset',
-  minutesBeforeDraw: 90,
+  minutesBeforeDraw: 60,
   daysBeforeDraw: 0,
   notifyTime: '15:00',
   botToken: '',
@@ -82,9 +89,11 @@ let telegramConfig: TelegramConfig = {
   includeSniperSets: true,
   includeDefensiveScaling: true,
   includeBackups: true,
+  budgetSetsCount: 3,
   lotteryTypes: ['lao', 'malay', 'vietnam', 'thai', 'baac', 'gsb'],
   lastNotifiedDraw: '',
-  lastNotifiedByLottery: {}
+  lastNotifiedByLottery: {},
+  lastAutoFetchedByLottery: {}
 };
 
 interface TelegramLogItem {
@@ -111,6 +120,13 @@ let telegramLogs: TelegramLogItem[] = [
 ];
 
 const KV_STORE_KEY = 'thai_lotto_4d_store_v1';
+
+function getSupabaseConfig(): { url: string; key: string } | null {
+  const url = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  const key = (process.env.SUPABASE_ANON_KEY || '').trim();
+  if (!url || !key) return null;
+  return { url, key };
+}
 
 function getKvConfig(): { url: string; token: string } | null {
   const url = (process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '')
@@ -150,9 +166,41 @@ function loadPersistedStore() {
   }
 }
 
-async function loadRemoteKvStore(): Promise<void> {
+async function fetchSupabaseStorePayload(): Promise<any | null> {
+  const sb = getSupabaseConfig();
+  if (!sb) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(
+      `${sb.url}/rest/v1/app_kv_store?key=eq.${encodeURIComponent(KV_STORE_KEY)}&select=value`,
+      {
+        method: 'GET',
+        headers: {
+          apikey: sb.key,
+          Authorization: `Bearer ${sb.key}`
+        },
+        signal: controller.signal
+      }
+    );
+    if (!res.ok) {
+      console.warn(`[Store] Supabase read HTTP ${res.status}`);
+      return null;
+    }
+    const rows: any = await res.json().catch(() => null);
+    if (!Array.isArray(rows) || rows.length === 0 || rows[0]?.value == null) return null;
+    return typeof rows[0].value === 'string' ? JSON.parse(rows[0].value) : rows[0].value;
+  } catch (err: any) {
+    console.warn('[Store] Failed to hydrate from Supabase:', err?.message);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchRemoteKvStorePayload(): Promise<any | null> {
   const kv = getKvConfig();
-  if (!kv) return;
+  if (!kv) return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5000);
   try {
@@ -161,29 +209,86 @@ async function loadRemoteKvStore(): Promise<void> {
       headers: { Authorization: `Bearer ${kv.token}` },
       signal: controller.signal
     });
-    if (!res.ok) return;
+    if (!res.ok) return null;
     const data: any = await res.json().catch(() => null);
-    if (!data || data.result == null) return;
-    const parsed = typeof data.result === 'string' ? JSON.parse(data.result) : data.result;
-    applyParsedStore(parsed);
-    console.log('[Store] Hydrated 4D store from Remote KV');
+    if (!data || data.result == null) return null;
+    return typeof data.result === 'string' ? JSON.parse(data.result) : data.result;
   } catch (err: any) {
     console.warn('[Store] Failed to hydrate from Remote KV:', err?.message);
+    return null;
   } finally {
     clearTimeout(timer);
+  }
+}
+
+async function loadCloudPersistenceStores(): Promise<void> {
+  const [sbPayload, kvPayload] = await Promise.all([
+    fetchSupabaseStorePayload(),
+    fetchRemoteKvStorePayload()
+  ]);
+
+  if (sbPayload && kvPayload) {
+    const sbTime = Date.parse(String(sbPayload.updatedAt || '')) || 0;
+    const kvTime = Date.parse(String(kvPayload.updatedAt || '')) || 0;
+    if (sbTime >= kvTime) {
+      applyParsedStore(sbPayload);
+      console.log('[Store] Hydrated 4D store from Supabase');
+    } else {
+      applyParsedStore(kvPayload);
+      console.log('[Store] Hydrated 4D store from Remote KV');
+    }
+  } else if (sbPayload) {
+    applyParsedStore(sbPayload);
+    console.log('[Store] Hydrated 4D store from Supabase');
+  } else if (kvPayload) {
+    applyParsedStore(kvPayload);
+    console.log('[Store] Hydrated 4D store from Remote KV');
   }
 }
 
 let storeHydratedPromise: Promise<void> | null = null;
 
 async function ensureStoreHydrated(): Promise<void> {
-  if (!getKvConfig()) return;
+  if (!getSupabaseConfig() && !getKvConfig()) return;
   if (!storeHydratedPromise) {
-    storeHydratedPromise = loadRemoteKvStore().catch(() => {
+    storeHydratedPromise = loadCloudPersistenceStores().catch(() => {
       storeHydratedPromise = null;
     });
   }
   await storeHydratedPromise;
+}
+
+async function saveSupabaseStore(payloadObj: Record<string, any>): Promise<void> {
+  const sb = getSupabaseConfig();
+  if (!sb) return;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(`${sb.url}/rest/v1/app_kv_store?on_conflict=key`, {
+      method: 'POST',
+      headers: {
+        apikey: sb.key,
+        Authorization: `Bearer ${sb.key}`,
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates,return=minimal'
+      },
+      body: JSON.stringify([
+        {
+          key: KV_STORE_KEY,
+          value: payloadObj,
+          updated_at: new Date().toISOString()
+        }
+      ]),
+      signal: controller.signal
+    });
+    if (!res.ok) {
+      console.warn(`[Store] Supabase save HTTP ${res.status}`);
+    }
+  } catch (err: any) {
+    console.warn('[Store] Failed to save Supabase store:', err?.message);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function saveRemoteKvStore(payloadStr: string): Promise<void> {
@@ -212,16 +317,13 @@ async function saveRemoteKvStore(payloadStr: string): Promise<void> {
 }
 
 async function savePersistedStore(): Promise<void> {
-  const payloadStr = JSON.stringify(
-    {
-      updatedAt: new Date().toISOString(),
-      drawsStore,
-      telegramConfig,
-      telegramLogs: telegramLogs.slice(0, 100)
-    },
-    null,
-    2
-  );
+  const payloadObj = {
+    updatedAt: new Date().toISOString(),
+    drawsStore,
+    telegramConfig,
+    telegramLogs: telegramLogs.slice(0, 100)
+  };
+  const payloadStr = JSON.stringify(payloadObj, null, 2);
 
   try {
     if (!fs.existsSync(DATA_DIR)) {
@@ -234,7 +336,7 @@ async function savePersistedStore(): Promise<void> {
     console.warn('[Store] Failed to persist local 4D store:', err?.message);
   }
 
-  await saveRemoteKvStore(payloadStr);
+  await Promise.all([saveSupabaseStore(payloadObj), saveRemoteKvStore(payloadStr)]);
 }
 
 loadPersistedStore();
@@ -556,212 +658,222 @@ app.post('/api/4d/extract/auto-fetch', async (req: Request, res: Response) => {
   }
 });
 
-// AUTO-VERIFY LATEST DRAW: Fetch the single latest draw via Google Search Grounding & auto-merge into store
-app.post('/api/4d/verify-latest', async (req: Request, res: Response) => {
-  try {
-    if (!process.env.GEMINI_API_KEY) {
-      return res.status(400).json({
-        success: false,
-        error: 'ยังไม่ได้ตั้งค่า GEMINI_API_KEY สำหรับตรวจผลรางวัลล่าสุดอัตโนมัติ'
-      });
-    }
+class VerifyDrawError extends Error {
+  statusCode: number;
+  constructor(statusCode: number, message: string) {
+    super(message);
+    this.statusCode = statusCode;
+  }
+}
 
-    const lotteryType = parseSafeLotteryType(req.body?.lotteryType);
-    const meta = LOTTERY_4D_META_MAP[lotteryType];
+async function verifyLatestDrawForLottery(lotteryType: Lottery4DType) {
+  if (!process.env.GEMINI_API_KEY) {
+    throw new VerifyDrawError(400, 'ยังไม่ได้ตั้งค่า GEMINI_API_KEY สำหรับตรวจผลรางวัลล่าสุดอัตโนมัติ');
+  }
 
-    const prompt = `ค้นหาผลรางวัล "งวดล่าสุดที่ออกแล้ว" ของ "${meta.name}" (${meta.countryName}) จำนวน 3 งวดล่าสุด เรียงจากงวดล่าสุดไปเก่าสุด
+  const meta = LOTTERY_4D_META_MAP[lotteryType];
+
+  const prompt = `ค้นหาผลรางวัล "งวดล่าสุดที่ออกแล้ว" ของ "${meta.name}" (${meta.countryName}) จำนวน 3 งวดล่าสุด เรียงจากงวดล่าสุดไปเก่าสุด
 กฎ Strict 4D Parsing Validation:
 - ${meta.strictParsingRule}
 - ส่งกลับเป็น JSON Array ที่มี object รูปแบบ: {"drawDate": "วันที่งวด", "dateIso": "YYYY-MM-DD", "rawPrize": "เลขรางวัลหลักเต็ม", "number4D": "เลข 4 ตัวท้ายตรงเป๊ะ (0000-9999)"} เท่านั้น`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: prompt,
-      config: {
-        systemInstruction:
-          'You are a strict lottery result verifier. Use Google Search to get the latest official draw result. Return ONLY a JSON array.',
-        tools: [{ googleSearch: {} }]
-      }
-    });
+  const response = await ai.models.generateContent({
+    model: 'gemini-4-hydrogen',
+    contents: prompt,
+    config: {
+      systemInstruction:
+        'You are a strict lottery result verifier. Use Google Search to get the latest official draw result. Return ONLY a JSON array.',
+      tools: [{ googleSearch: {} }]
+    }
+  });
 
-    const rawText = stripJsonMarkdown(response.text || '[]');
-    let parsedList: any[] = [];
-    try {
-      const parsed = JSON.parse(rawText);
-      parsedList = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.draws) ? parsed.draws : [];
-    } catch {
-      return res.status(422).json({
-        success: false,
-        error: 'ไม่สามารถแปลงผลตรวจรางวัลงวดล่าสุดเป็น JSON 4 หลักได้ กรุณาลองอีกครั้ง'
-      });
+  const rawText = stripJsonMarkdown(response.text || '[]');
+  let parsedList: any[] = [];
+  try {
+    const parsed = JSON.parse(rawText);
+    parsedList = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.draws) ? parsed.draws : [];
+  } catch {
+    throw new VerifyDrawError(422, 'ไม่สามารถแปลงผลตรวจรางวัลงวดล่าสุดเป็น JSON 4 หลักได้ กรุณาลองอีกครั้ง');
+  }
+
+  const validItems = parsedList
+    .map((item: any, idx: number) => {
+      const check = validateStrict4DNumber(String(item?.number4D || ''), String(item?.rawPrize || ''));
+      if (!check.valid) return null;
+      const { dateIso, drawDate, dayOfWeek } = normalizeDateFields(lotteryType, item?.drawDate, item?.dateIso, idx);
+      return {
+        drawDate,
+        dateIso,
+        dayOfWeek,
+        rawPrize: item?.rawPrize ? String(item.rawPrize).replace(/\D/g, '') : undefined,
+        number4D: check.number4D
+      };
+    })
+    .filter(Boolean) as Array<{
+    drawDate: string;
+    dateIso: string;
+    dayOfWeek: string;
+    rawPrize?: string;
+    number4D: string;
+  }>;
+
+  if (validItems.length === 0) {
+    throw new VerifyDrawError(422, 'ไม่พบผลรางวัล 4 หลักที่ผ่านเกณฑ์ตรวจสอบสำหรับงวดล่าสุด');
+  }
+
+  // Build honest pre-draw prediction scorecard BEFORE merging the new result
+  const latest = validItems[0];
+  const priorDraws = [...(drawsStore[lotteryType] || getDefault4DDraws(lotteryType))];
+  const priorHistory = priorDraws.filter((d) => d.dateIso !== latest.dateIso);
+  const priorPred = build4DPredictionSummary(
+    priorHistory.length >= 10 ? priorHistory : priorDraws,
+    lotteryType
+  );
+
+  const actual4D = latest.number4D;
+  const actual3D = actual4D.slice(-3);
+  const actual2D = actual4D.slice(-2);
+
+  const digitOverlap = (a: string, b: string) => {
+    const counts: Record<string, number> = {};
+    for (const ch of b) counts[ch] = (counts[ch] || 0) + 1;
+    let hit = 0;
+    for (const ch of a) {
+      if (counts[ch] && counts[ch] > 0) {
+        hit++;
+        counts[ch]--;
+      }
+    }
+    return hit;
+  };
+
+  const matchedSources = priorPred.sources22.filter((s) => {
+    let posMatch = 0;
+    for (let i = 0; i < 4; i++) {
+      if (s.candidate4D[i] === actual4D[i]) posMatch++;
+    }
+    return posMatch >= 2 || digitOverlap(s.candidate4D, actual4D) >= 3;
+  });
+
+  let scorecard: PostDrawScorecard;
+  if (priorPred.strategyMode === 'win4_3d') {
+    const focusSets = priorPred.win4Breakdown.threeDigitStraightSets;
+    const all24 = priorPred.win4Breakdown.threeDigitStraight24Sets;
+    const dblHedge = priorPred.win4Breakdown.threeDigitDoubleHedgeSets;
+    const inFocus = focusSets.includes(actual3D);
+    const in24 = all24.includes(actual3D);
+    const inHedge = dblHedge.includes(actual3D);
+    const in2D =
+      priorPred.win4Breakdown.twoDigitNoDouble12.includes(actual2D) ||
+      priorPred.win4Breakdown.twoDigitDoubles4.includes(actual2D);
+    const bestOverlap = Math.max(...focusSets.map((f) => digitOverlap(f, actual3D)), 0);
+
+    let hitStatus: PostDrawScorecard['hitStatus'] = 'miss';
+    let hitMessage = `งวดนี้หลุดกรอบวิน 4 ตัว [${priorPred.win4Breakdown.coreDigits4.join('-')}] (ระบบบันทึกผลและปรับน้ำหนัก 22 แหล่งแล้ว)`;
+
+    if (inFocus) {
+      hitStatus = 'exact_focus';
+      hitMessage = `เข้าเป้าเต็ม! 3 ตัวท้าย ${actual3D} ตรงกับ 4 ชุดเน้นหลัก (${focusSets.join(' · ')})`;
+    } else if (in24) {
+      hitStatus = 'hit_24';
+      hitMessage = `เข้าวิน 24 ชุด! 3 ตัวท้าย ${actual3D} อยู่ในชุดแตก 3 ตัว 24 ชุดจากแกน [${priorPred.win4Breakdown.coreDigits4.join('-')}]`;
+    } else if (inHedge) {
+      hitStatus = 'hit_24';
+      hitMessage = `เข้าชุดกันเบิ้ล/หาม! 3 ตัวท้าย ${actual3D} ตรงกับชุดกันเบิ้ลจากแกนวิน`;
+    } else if (in2D) {
+      hitStatus = 'hit_2d';
+      hitMessage = `เข้า 2 ตัวท้าย ${actual2D} ในชุดวิน 2 ตัวประคองทุน`;
+    } else if (bestOverlap >= 2) {
+      hitStatus = 'near_miss';
+      hitMessage = `เฉียดเข้าใกล้ (Near-Miss): แกนวิน [${priorPred.win4Breakdown.coreDigits4.join('-')}] ติดตรง 2 ใน 3 หลักของ ${actual3D}`;
     }
 
-    const validItems = parsedList
-      .map((item: any, idx: number) => {
-        const check = validateStrict4DNumber(String(item?.number4D || ''), String(item?.rawPrize || ''));
-        if (!check.valid) return null;
-        const { dateIso, drawDate, dayOfWeek } = normalizeDateFields(lotteryType, item?.drawDate, item?.dateIso, idx);
-        return {
-          drawDate,
-          dateIso,
-          dayOfWeek,
-          rawPrize: item?.rawPrize ? String(item.rawPrize).replace(/\D/g, '') : undefined,
-          number4D: check.number4D
-        };
-      })
-      .filter(Boolean) as Array<{
-      drawDate: string;
-      dateIso: string;
-      dayOfWeek: string;
-      rawPrize?: string;
-      number4D: string;
-    }>;
-
-    if (validItems.length === 0) {
-      return res.status(422).json({
-        success: false,
-        error: 'ไม่พบผลรางวัล 4 หลักที่ผ่านเกณฑ์ตรวจสอบสำหรับงวดล่าสุด'
-      });
-    }
-
-    // Build honest pre-draw prediction scorecard BEFORE merging the new result
-    const latest = validItems[0];
-    const priorDraws = [...(drawsStore[lotteryType] || getDefault4DDraws(lotteryType))];
-    const priorHistory = priorDraws.filter((d) => d.dateIso !== latest.dateIso);
-    const priorPred = build4DPredictionSummary(
-      priorHistory.length >= 10 ? priorHistory : priorDraws,
-      lotteryType
-    );
-
-    const actual4D = latest.number4D;
-    const actual3D = actual4D.slice(-3);
-    const actual2D = actual4D.slice(-2);
-
-    const digitOverlap = (a: string, b: string) => {
-      const counts: Record<string, number> = {};
-      for (const ch of b) counts[ch] = (counts[ch] || 0) + 1;
-      let hit = 0;
-      for (const ch of a) {
-        if (counts[ch] && counts[ch] > 0) {
-          hit++;
-          counts[ch]--;
-        }
-      }
-      return hit;
+    scorecard = {
+      drawDate: latest.drawDate,
+      actual4D,
+      actual3D,
+      predictedHeadline: `แกน [${priorPred.win4Breakdown.coreDigits4.join('-')}] · เน้น ${priorPred.win4Breakdown.megaThreeStraight}`,
+      predictedSets: focusSets,
+      hitStatus,
+      hitMessage,
+      matchedSourcesCount22: matchedSources.length,
+      topMatchedSources: matchedSources.slice(0, 4).map((s) => `${s.sourceName} (${s.candidate4D})`)
     };
+  } else {
+    const sniperNums = priorPred.sniperSets.map((s) => s.number4D);
+    const exact4D = sniperNums.includes(actual4D) || priorPred.superNumber4D === actual4D;
+    const toad4D = sniperNums.some((s) => s.split('').sort().join('') === actual4D.split('').sort().join(''));
+    const hit3Back = sniperNums.some((s) => s.slice(-3) === actual3D);
+    const hit2Back = priorPred.backupTwoBack.includes(actual2D) || sniperNums.some((s) => s.slice(-2) === actual2D);
+    const bestOverlap = Math.max(...sniperNums.map((s) => digitOverlap(s, actual4D)), 0);
 
-    const matchedSources = priorPred.sources22.filter((s) => {
-      let posMatch = 0;
-      for (let i = 0; i < 4; i++) {
-        if (s.candidate4D[i] === actual4D[i]) posMatch++;
-      }
-      return posMatch >= 2 || digitOverlap(s.candidate4D, actual4D) >= 3;
-    });
+    let hitStatus: PostDrawScorecard['hitStatus'] = 'miss';
+    let hitMessage = `งวดนี้ยังไม่เข้าชุดหลัก (ระบบบันทึกผล ${actual4D} และปรับน้ำหนัก Adaptive 22 แหล่งเรียบร้อย)`;
 
-    let scorecard: PostDrawScorecard;
-    if (priorPred.strategyMode === 'win4_3d') {
-      const focusSets = priorPred.win4Breakdown.threeDigitStraightSets;
-      const all24 = priorPred.win4Breakdown.threeDigitStraight24Sets;
-      const dblHedge = priorPred.win4Breakdown.threeDigitDoubleHedgeSets;
-      const inFocus = focusSets.includes(actual3D);
-      const in24 = all24.includes(actual3D);
-      const inHedge = dblHedge.includes(actual3D);
-      const in2D = priorPred.win4Breakdown.twoDigitNoDouble12.includes(actual2D) ||
-        priorPred.win4Breakdown.twoDigitDoubles4.includes(actual2D);
-      const bestOverlap = Math.max(...focusSets.map((f) => digitOverlap(f, actual3D)), 0);
-
-      let hitStatus: PostDrawScorecard['hitStatus'] = 'miss';
-      let hitMessage = `งวดนี้หลุดกรอบวิน 4 ตัว [${priorPred.win4Breakdown.coreDigits4.join('-')}] (ระบบบันทึกผลและปรับน้ำหนัก 22 แหล่งแล้ว)`;
-
-      if (inFocus) {
-        hitStatus = 'exact_focus';
-        hitMessage = `เข้าเป้าเต็ม! 3 ตัวท้าย ${actual3D} ตรงกับ 4 ชุดเน้นหลัก (${focusSets.join(' · ')})`;
-      } else if (in24) {
-        hitStatus = 'hit_24';
-        hitMessage = `เข้าวิน 24 ชุด! 3 ตัวท้าย ${actual3D} อยู่ในชุดแตก 3 ตัว 24 ชุดจากแกน [${priorPred.win4Breakdown.coreDigits4.join('-')}]`;
-      } else if (inHedge) {
-        hitStatus = 'hit_24';
-        hitMessage = `เข้าชุดกันเบิ้ล/หาม! 3 ตัวท้าย ${actual3D} ตรงกับชุดกันเบิ้ลจากแกนวิน`;
-      } else if (in2D) {
-        hitStatus = 'hit_2d';
-        hitMessage = `เข้า 2 ตัวท้าย ${actual2D} ในชุดวิน 2 ตัวประคองทุน`;
-      } else if (bestOverlap >= 2) {
-        hitStatus = 'near_miss';
-        hitMessage = `เฉียดเข้าใกล้ (Near-Miss): แกนวิน [${priorPred.win4Breakdown.coreDigits4.join('-')}] ติดตรง 2 ใน 3 หลักของ ${actual3D}`;
-      }
-
-      scorecard = {
-        drawDate: latest.drawDate,
-        actual4D,
-        actual3D,
-        predictedHeadline: `แกน [${priorPred.win4Breakdown.coreDigits4.join('-')}] · เน้น ${priorPred.win4Breakdown.megaThreeStraight}`,
-        predictedSets: focusSets,
-        hitStatus,
-        hitMessage,
-        matchedSourcesCount22: matchedSources.length,
-        topMatchedSources: matchedSources.slice(0, 4).map((s) => `${s.sourceName} (${s.candidate4D})`)
-      };
-    } else {
-      const sniperNums = priorPred.sniperSets.map((s) => s.number4D);
-      const exact4D = sniperNums.includes(actual4D) || priorPred.superNumber4D === actual4D;
-      const toad4D = sniperNums.some((s) => s.split('').sort().join('') === actual4D.split('').sort().join(''));
-      const hit3Back = sniperNums.some((s) => s.slice(-3) === actual3D);
-      const hit2Back = priorPred.backupTwoBack.includes(actual2D) || sniperNums.some((s) => s.slice(-2) === actual2D);
-      const bestOverlap = Math.max(...sniperNums.map((s) => digitOverlap(s, actual4D)), 0);
-
-      let hitStatus: PostDrawScorecard['hitStatus'] = 'miss';
-      let hitMessage = `งวดนี้ยังไม่เข้าชุดหลัก (ระบบบันทึกผล ${actual4D} และปรับน้ำหนัก Adaptive 22 แหล่งเรียบร้อย)`;
-
-      if (exact4D) {
-        hitStatus = 'hit_4d';
-        hitMessage = `เข้า 4 ตัวตรง! ผลจริง ${actual4D} ตรงกับชุด Diverse Sniper / Super 4D`;
-      } else if (toad4D || hit3Back) {
-        hitStatus = 'exact_focus';
-        hitMessage = toad4D
-          ? `เข้า 4 ตัวโต๊ด! ชุด Sniper มีเลขครบ 4 หลักของผลจริง ${actual4D}`
-          : `เข้า 3 ตัวท้าย ${actual3D}! ตรง 3 หลักท้ายจากชุด Sniper 4D`;
-      } else if (hit2Back) {
-        hitStatus = 'hit_2d';
-        hitMessage = `เข้า 2 ตัวท้าย ${actual2D} ในชุด Sniper / 2 ตัวประคองพอร์ต`;
-      } else if (bestOverlap >= 3) {
-        hitStatus = 'near_miss';
-        hitMessage = `เฉียดเข้าใกล้ (Near-Miss 3/4 หลัก): ชุด Sniper ติดตัวเลขหลักของ ${actual4D} ถึง 3 ตัว`;
-      }
-
-      scorecard = {
-        drawDate: latest.drawDate,
-        actual4D,
-        actual3D,
-        predictedHeadline: `Super ${priorPred.superNumber4D}`,
-        predictedSets: sniperNums,
-        hitStatus,
-        hitMessage,
-        matchedSourcesCount22: matchedSources.length,
-        topMatchedSources: matchedSources.slice(0, 4).map((s) => `${s.sourceName} (${s.candidate4D})`)
-      };
+    if (exact4D) {
+      hitStatus = 'hit_4d';
+      hitMessage = `เข้า 4 ตัวตรง! ผลจริง ${actual4D} ตรงกับชุด Diverse Sniper / Super 4D`;
+    } else if (toad4D || hit3Back) {
+      hitStatus = 'exact_focus';
+      hitMessage = toad4D
+        ? `เข้า 4 ตัวโต๊ด! ชุด Sniper มีเลขครบ 4 หลักของผลจริง ${actual4D}`
+        : `เข้า 3 ตัวท้าย ${actual3D}! ตรง 3 หลักท้ายจากชุด Sniper 4D`;
+    } else if (hit2Back) {
+      hitStatus = 'hit_2d';
+      hitMessage = `เข้า 2 ตัวท้าย ${actual2D} ในชุด Sniper / 2 ตัวประคองพอร์ต`;
+    } else if (bestOverlap >= 3) {
+      hitStatus = 'near_miss';
+      hitMessage = `เฉียดเข้าใกล้ (Near-Miss 3/4 หลัก): ชุด Sniper ติดตัวเลขหลักของ ${actual4D} ถึง 3 ตัว`;
     }
 
-    const { addedCount, updatedDraws } = await mergeDrawsIntoStore(lotteryType, validItems, 'gemini-search');
-    const groundingChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
-    const groundingSources: GroundingSourceLink[] = groundingChunks
-      .map((c: any) => c?.web)
-      .filter((w: any) => w?.uri)
-      .map((w: any) => ({
-        title: String(w.title || w.uri),
-        uri: String(w.uri)
-      }))
-      .slice(0, 4);
+    scorecard = {
+      drawDate: latest.drawDate,
+      actual4D,
+      actual3D,
+      predictedHeadline: `Super ${priorPred.superNumber4D}`,
+      predictedSets: sniperNums,
+      hitStatus,
+      hitMessage,
+      matchedSourcesCount22: matchedSources.length,
+      topMatchedSources: matchedSources.slice(0, 4).map((s) => `${s.sourceName} (${s.candidate4D})`)
+    };
+  }
 
+  const { addedCount, updatedDraws } = await mergeDrawsIntoStore(lotteryType, validItems, 'gemini-search');
+  const groundingChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+  const groundingSources: GroundingSourceLink[] = groundingChunks
+    .map((c: any) => c?.web)
+    .filter((w: any) => w?.uri)
+    .map((w: any) => ({
+      title: String(w.title || w.uri),
+      uri: String(w.uri)
+    }))
+    .slice(0, 4);
+
+  return {
+    lotteryType,
+    addedCount,
+    latestVerified: validItems[0],
+    scorecard,
+    draws: updatedDraws,
+    groundingSources
+  };
+}
+
+// AUTO-VERIFY LATEST DRAW: Fetch the single latest draw via Google Search Grounding & auto-merge into store
+app.post('/api/4d/verify-latest', async (req: Request, res: Response) => {
+  try {
+    const lotteryType = parseSafeLotteryType(req.body?.lotteryType);
+    const result = await verifyLatestDrawForLottery(lotteryType);
     return res.json({
       success: true,
-      lotteryType,
-      addedCount,
-      latestVerified: validItems[0],
-      scorecard,
-      draws: updatedDraws,
-      groundingSources
+      ...result
     });
   } catch (err: any) {
+    if (err instanceof VerifyDrawError) {
+      return res.status(err.statusCode).json({ success: false, error: err.message });
+    }
     const formatted = formatGeminiError(err);
     return res.status(formatted.status).json({ success: false, error: formatted.message });
   }
@@ -978,10 +1090,61 @@ function getTelegramEnvStatus() {
     botTokenPreview: maskSecretValue(env.botToken, 6, 4),
     hasChatId: Boolean(env.chatId),
     chatIdPreview: maskSecretValue(env.chatId, 4, 4),
+    hasSupabasePersistence: Boolean(getSupabaseConfig()),
     hasKvPersistence: Boolean(getKvConfig()),
     hasCronSecret: Boolean((process.env.CRON_SECRET || '').trim()),
     hasAdminSecret: Boolean((process.env.ADMIN_API_SECRET || '').trim())
   };
+}
+
+async function sendSingleTelegramChunk(params: {
+  botToken: string;
+  chatId: string;
+  messageThreadId?: string;
+  text: string;
+  parseMode?: 'HTML' | '';
+  disableNotification?: boolean;
+}) {
+  const { botToken, chatId, messageThreadId, text, parseMode, disableNotification } = params;
+  const buildPayload = (chunkText: string, mode?: 'HTML' | '') => {
+    const payload: Record<string, any> = {
+      chat_id: chatId,
+      text: chunkText,
+      disable_notification: Boolean(disableNotification)
+    };
+    if (mode === 'HTML') {
+      payload.parse_mode = 'HTML';
+    }
+    if (messageThreadId && /^\d+$/.test(messageThreadId.trim())) {
+      payload.message_thread_id = Number(messageThreadId.trim());
+    }
+    return payload;
+  };
+
+  const doSend = async (chunkText: string, mode?: 'HTML' | '') => {
+    const tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(buildPayload(chunkText, mode))
+    });
+    const tgData: any = await tgRes.json().catch(() => ({}));
+    return { tgRes, tgData };
+  };
+
+  let attempt = await doSend(text, parseMode);
+  if (
+    (!attempt.tgRes.ok || !attempt.tgData.ok) &&
+    parseMode === 'HTML' &&
+    /parse entities|find end of the entity|unsupported start tag/i.test(String(attempt.tgData?.description || ''))
+  ) {
+    // Auto-retry cleanly as plain text if manually edited HTML tags are malformed
+    attempt = await doSend(stripTelegramHtml(text).slice(0, 4096), '');
+  }
+
+  if (!attempt.tgRes.ok || !attempt.tgData.ok) {
+    throw new Error(attempt.tgData?.description || `Telegram Bot API HTTP ${attempt.tgRes.status}`);
+  }
+  return attempt.tgData;
 }
 
 async function dispatchTelegramMessage(params: {
@@ -989,6 +1152,8 @@ async function dispatchTelegramMessage(params: {
   chatId?: string;
   messageThreadId?: string;
   message: string;
+  messages?: string[];
+  parseMode?: 'HTML' | '';
   drawDate: string;
   pinMessage?: boolean;
   disableNotification?: boolean;
@@ -999,47 +1164,53 @@ async function dispatchTelegramMessage(params: {
     chatId,
     messageThreadId,
     message,
+    messages,
+    parseMode = 'HTML',
     drawDate,
     pinMessage,
     disableNotification,
     isSimulated
   } = params;
 
+  const chunks =
+    Array.isArray(messages) && messages.length > 0
+      ? messages.flatMap((m) => (parseMode === 'HTML' ? splitLongTelegramMessage(m) : [m.slice(0, 4096)]))
+      : parseMode === 'HTML'
+        ? splitLongTelegramMessage(message)
+        : [message.slice(0, 4096)];
+
+  const cleanPreviewText = stripTelegramHtml(chunks.join('\n\n'));
+
   if (!isSimulated) {
     if (!botToken || !chatId) {
       throw new Error('กรุณาระบุ Telegram Bot Token และ Group Chat ID ให้ครบถ้วนก่อนส่งจริง');
     }
 
-    const bodyPayload: Record<string, any> = {
-      chat_id: chatId,
-      text: message,
-      disable_notification: Boolean(disableNotification)
-    };
-    if (messageThreadId && /^\d+$/.test(messageThreadId.trim())) {
-      bodyPayload.message_thread_id = Number(messageThreadId.trim());
+    let firstSentMsgId: number | undefined;
+    let chatTitle = chatId;
+
+    for (let i = 0; i < chunks.length; i++) {
+      const tgData = await sendSingleTelegramChunk({
+        botToken,
+        chatId,
+        messageThreadId,
+        text: chunks[i],
+        parseMode,
+        disableNotification
+      });
+      if (i === 0) {
+        firstSentMsgId = tgData?.result?.message_id as number | undefined;
+        chatTitle = tgData?.result?.chat?.title || tgData?.result?.chat?.username || chatId;
+      }
     }
 
-    const tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(bodyPayload)
-    });
-
-    const tgData: any = await tgRes.json().catch(() => ({}));
-    if (!tgRes.ok || !tgData.ok) {
-      throw new Error(tgData?.description || `Telegram Bot API HTTP ${tgRes.status}`);
-    }
-
-    const sentMsgId = tgData?.result?.message_id as number | undefined;
-    const chatTitle = tgData?.result?.chat?.title || tgData?.result?.chat?.username || chatId;
-
-    if (pinMessage && sentMsgId) {
+    if (pinMessage && firstSentMsgId) {
       await fetch(`https://api.telegram.org/bot${botToken}/pinChatMessage`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           chat_id: chatId,
-          message_id: sentMsgId,
+          message_id: firstSentMsgId,
           disable_notification: Boolean(disableNotification)
         })
       }).catch(() => {});
@@ -1049,27 +1220,31 @@ async function dispatchTelegramMessage(params: {
       id: `tg-${Date.now()}`,
       timestamp: new Date().toISOString(),
       drawDate,
-      message,
+      message: cleanPreviewText,
       status: 'sent',
-      telegramMessageId: sentMsgId,
-      chatSummary: `Telegram (${chatTitle})`
+      telegramMessageId: firstSentMsgId,
+      chatSummary:
+        chunks.length > 1 ? `Telegram (${chatTitle} · ${chunks.length} ข้อความ)` : `Telegram (${chatTitle})`
     };
     telegramLogs.unshift(log);
     await savePersistedStore();
-    return { mode: 'live-telegram-group', log };
+    return { mode: 'live-telegram-group', log, chunkCount: chunks.length };
   }
 
   const simLog: TelegramLogItem = {
     id: `tg-sim-${Date.now()}`,
     timestamp: new Date().toISOString(),
     drawDate,
-    message,
+    message: cleanPreviewText,
     status: 'simulated',
-    chatSummary: 'โหมดจำลอง (Telegram Group)'
+    chatSummary:
+      chunks.length > 1
+        ? `โหมดจำลอง (Telegram Group · ${chunks.length} ข้อความ)`
+        : 'โหมดจำลอง (Telegram Group)'
   };
   telegramLogs.unshift(simLog);
   await savePersistedStore();
-  return { mode: 'simulated-successful', log: simLog };
+  return { mode: 'simulated-successful', log: simLog, chunkCount: chunks.length };
 }
 
 app.get('/api/telegram/config', (req: Request, res: Response) => {
@@ -1184,6 +1359,7 @@ app.post('/api/telegram/send', requireAdminSecret, async (req: Request, res: Res
       chatId,
       messageThreadId,
       message,
+      parseMode,
       drawDate,
       pinMessage,
       disableNotification,
@@ -1212,6 +1388,7 @@ app.post('/api/telegram/send', requireAdminSecret, async (req: Request, res: Res
         chatId: chatToUse,
         messageThreadId: threadToUse,
         message,
+        parseMode: parseMode === '' ? '' : 'HTML',
         drawDate: drawDate || 'งวดปัจจุบัน',
         pinMessage: pinMessage ?? telegramConfig.pinMessage,
         disableNotification: disableNotification ?? telegramConfig.disableNotification,
@@ -1224,7 +1401,7 @@ app.post('/api/telegram/send', requireAdminSecret, async (req: Request, res: Res
         id: `tg-err-${Date.now()}`,
         timestamp: new Date().toISOString(),
         drawDate: drawDate || 'งวดปัจจุบัน',
-        message,
+        message: stripTelegramHtml(message),
         status: 'failed',
         errorMessage: sendErr.message
       };
@@ -1240,25 +1417,92 @@ app.post('/api/telegram/send', requireAdminSecret, async (req: Request, res: Res
   }
 });
 
-function getBangkokMinutesOfDay(referenceDate = new Date()): number {
-  const bangkokShifted = new Date(referenceDate.getTime() + 7 * 60 * 60 * 1000);
-  return bangkokShifted.getUTCHours() * 60 + bangkokShifted.getUTCMinutes();
+function getBangkokDateAndMinutes(referenceDate = new Date()): {
+  dateIso: string;
+  minutesOfDay: number;
+} {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Bangkok',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  }).formatToParts(referenceDate);
+
+  const pick = (type: string) => parts.find((p) => p.type === type)?.value || '00';
+  const dateIso = `${pick('year')}-${pick('month')}-${pick('day')}`;
+  const hour = Number(pick('hour')) || 0;
+  const minute = Number(pick('minute')) || 0;
+  return {
+    dateIso,
+    minutesOfDay: hour * 60 + minute
+  };
 }
 
-async function runTelegramPreDrawTick(): Promise<{
+async function runUnifiedCronTick(): Promise<{
   ok: boolean;
   status: string;
+  bangkokDate: string;
+  bangkokTimeMinutes: number;
   drawDate: string;
   scheduleMode?: string;
+  autoFetchedLotteries?: Lottery4DType[];
+  autoFetchErrors?: Partial<Record<Lottery4DType, string>>;
   sentLotteries?: Lottery4DType[];
 }> {
   await ensureStoreHydrated();
   const now = new Date();
+  const bangkok = getBangkokDateAndMinutes(now);
+  const midnightBangkok = new Date(`${bangkok.dateIso}T00:00:00+07:00`);
   const nextLao = getNextDrawInfo4D('lao', now);
   const scheduleMode = telegramConfig.scheduleMode || 'per_lottery_offset';
 
+  // Stage 1: Post-draw Auto-Fetch (15+ minutes after draw time on today's draw date in Asia/Bangkok)
+  const autoFetchedLotteries: Lottery4DType[] = [];
+  const autoFetchErrors: Partial<Record<Lottery4DType, string>> = {};
+
+  if (process.env.GEMINI_API_KEY) {
+    const autoFetchedMap: Partial<Record<Lottery4DType, string>> = {
+      ...(telegramConfig.lastAutoFetchedByLottery || {})
+    };
+
+    for (const meta of LOTTERY_4D_LIST) {
+      const todayDrawInfo = getNextDrawInfo4D(meta.id, midnightBangkok);
+      const isDrawDayToday = todayDrawInfo.drawDateIso === bangkok.dateIso;
+      const isAfterDrawPlus15 = bangkok.minutesOfDay >= meta.drawTimeMinutes + 15;
+      const alreadyFetchedToday = autoFetchedMap[meta.id] === bangkok.dateIso;
+
+      if (isDrawDayToday && isAfterDrawPlus15 && !alreadyFetchedToday) {
+        try {
+          await verifyLatestDrawForLottery(meta.id);
+          autoFetchedMap[meta.id] = bangkok.dateIso;
+          autoFetchedLotteries.push(meta.id);
+        } catch (err: any) {
+          autoFetchErrors[meta.id] = err?.message || 'auto_fetch_failed';
+        }
+      }
+    }
+
+    if (autoFetchedLotteries.length > 0) {
+      telegramConfig.lastAutoFetchedByLottery = autoFetchedMap;
+      await savePersistedStore();
+    }
+  }
+
+  // Stage 2: Pre-draw Telegram Alert (default 60 minutes before draw)
   if (!telegramConfig.isTelegramEnabled) {
-    return { ok: true, status: 'disabled', drawDate: nextLao.drawDateIso, scheduleMode };
+    return {
+      ok: true,
+      status: 'disabled',
+      bangkokDate: bangkok.dateIso,
+      bangkokTimeMinutes: bangkok.minutesOfDay,
+      drawDate: nextLao.drawDateIso,
+      scheduleMode,
+      autoFetchedLotteries,
+      autoFetchErrors: Object.keys(autoFetchErrors).length > 0 ? autoFetchErrors : undefined
+    };
   }
 
   const targetTypes: Lottery4DType[] =
@@ -1271,40 +1515,76 @@ async function runTelegramPreDrawTick(): Promise<{
     .filter(({ info }) => info.daysUntilDraw - (telegramConfig.daysBeforeDraw || 0) <= 0);
 
   if (dueDraws.length === 0) {
-    return { ok: true, status: 'not_due_yet', drawDate: nextLao.drawDateIso, scheduleMode };
+    return {
+      ok: true,
+      status: 'not_due_yet',
+      bangkokDate: bangkok.dateIso,
+      bangkokTimeMinutes: bangkok.minutesOfDay,
+      drawDate: nextLao.drawDateIso,
+      scheduleMode,
+      autoFetchedLotteries,
+      autoFetchErrors: Object.keys(autoFetchErrors).length > 0 ? autoFetchErrors : undefined
+    };
   }
 
   const notifiedMap: Partial<Record<Lottery4DType, string>> = {
     ...(telegramConfig.lastNotifiedByLottery || {})
   };
-  const currentMinutes = getBangkokMinutesOfDay(now);
+  const currentMinutes = bangkok.minutesOfDay;
 
   let readyToSend = dueDraws.filter(({ type, info }) => notifiedMap[type] !== info.drawDateIso);
   if (readyToSend.length === 0) {
-    return { ok: true, status: 'already_sent', drawDate: dueDraws[0].info.drawDateIso, scheduleMode };
+    return {
+      ok: true,
+      status: 'already_sent',
+      bangkokDate: bangkok.dateIso,
+      bangkokTimeMinutes: bangkok.minutesOfDay,
+      drawDate: dueDraws[0].info.drawDateIso,
+      scheduleMode,
+      autoFetchedLotteries,
+      autoFetchErrors: Object.keys(autoFetchErrors).length > 0 ? autoFetchErrors : undefined
+    };
   }
 
+  const leadMinutes = Math.min(240, Math.max(15, Number(telegramConfig.minutesBeforeDraw) || 60));
+
   if (scheduleMode === 'per_lottery_offset') {
-    const leadMinutes = Math.min(240, Math.max(15, Number(telegramConfig.minutesBeforeDraw) || 90));
     readyToSend = readyToSend.filter(({ info, meta }) => {
       const alertMin = Math.max(0, meta.drawTimeMinutes - leadMinutes);
       if (info.daysUntilDraw === 0) {
-        // On draw day, trigger between (drawTime - leadMinutes) and (drawTime + 20 mins grace)
         return currentMinutes >= alertMin && currentMinutes <= meta.drawTimeMinutes + 20;
       }
-      // Advance days (daysBeforeDraw > 0) trigger once we pass that lottery's daily alert time
       return currentMinutes >= alertMin;
     });
   } else {
     const [targetHour, targetMin] = (telegramConfig.notifyTime || '15:00').split(':').map(Number);
-    const scheduledMinutes = (Number.isFinite(targetHour) ? targetHour : 15) * 60 + (Number.isFinite(targetMin) ? targetMin : 0);
+    const scheduledMinutes =
+      (Number.isFinite(targetHour) ? targetHour : 15) * 60 + (Number.isFinite(targetMin) ? targetMin : 0);
     if (currentMinutes < scheduledMinutes) {
-      return { ok: true, status: 'waiting_notify_time', drawDate: readyToSend[0].info.drawDateIso, scheduleMode };
+      return {
+        ok: true,
+        status: 'waiting_notify_time',
+        bangkokDate: bangkok.dateIso,
+        bangkokTimeMinutes: bangkok.minutesOfDay,
+        drawDate: readyToSend[0].info.drawDateIso,
+        scheduleMode,
+        autoFetchedLotteries,
+        autoFetchErrors: Object.keys(autoFetchErrors).length > 0 ? autoFetchErrors : undefined
+      };
     }
   }
 
   if (readyToSend.length === 0) {
-    return { ok: true, status: 'waiting_per_lottery_window', drawDate: dueDraws[0].info.drawDateIso, scheduleMode };
+    return {
+      ok: true,
+      status: 'waiting_per_lottery_window',
+      bangkokDate: bangkok.dateIso,
+      bangkokTimeMinutes: bangkok.minutesOfDay,
+      drawDate: dueDraws[0].info.drawDateIso,
+      scheduleMode,
+      autoFetchedLotteries,
+      autoFetchErrors: Object.keys(autoFetchErrors).length > 0 ? autoFetchErrors : undefined
+    };
   }
 
   const envSecrets = getTelegramEnvSecrets();
@@ -1312,62 +1592,46 @@ async function runTelegramPreDrawTick(): Promise<{
   const effectiveChatId = (telegramConfig.chatId || '').trim() || envSecrets.chatId;
 
   if (!effectiveToken || !effectiveChatId) {
-    return { ok: true, status: 'missing_credentials', drawDate: readyToSend[0].info.drawDateIso, scheduleMode };
+    return {
+      ok: true,
+      status: 'missing_credentials',
+      bangkokDate: bangkok.dateIso,
+      bangkokTimeMinutes: bangkok.minutesOfDay,
+      drawDate: readyToSend[0].info.drawDateIso,
+      scheduleMode,
+      autoFetchedLotteries,
+      autoFetchErrors: Object.keys(autoFetchErrors).length > 0 ? autoFetchErrors : undefined
+    };
   }
 
+  const budgetSetsCount = telegramConfig.budgetSetsCount ?? 3;
   const sections = readyToSend.map(({ type, info, meta }) => {
     const draws = drawsStore[type] || getDefault4DDraws(type);
     const pred = build4DPredictionSummary(draws, type, info);
-    const cb = pred.circuitBreaker;
-    const isWin4Mode = pred.strategyMode === 'win4_3d';
-    const sniperList = isWin4Mode
-      ? pred.win4Breakdown.threeDigitStraightSets.slice(0, cb.recommendedSetsCount || 1)
-      : pred.sniperSets.slice(0, cb.recommendedSetsCount || 1).map((s) => s.number4D);
-
-    const statusLine =
-      cb.status === 'red_pause'
-        ? '🔴 สถานะ: หยุดพักชั่วคราว (Cold Drift เกินค่าเฉลี่ย)'
-        : cb.status === 'yellow_nearmiss'
-          ? `🟡 สถานะ: เกาะกลุ่ม Near-Miss · ลดงบเหลือ 1 ชุดเม็ดเดียว (120 บ.) + ประคอง 2 ตัว: ${pred.backupTwoBack.slice(0, 3).join(', ')}`
-          : `🟢 สถานะ: ปกติ · เต็มพอร์ต 4 ชุด (480 บ.)`;
-
-    const dw = pred.dualWindowMomentum;
-    const anchorLabels = dw
-      ? [
-          ...dw.anchorDigitsOverall.map((d) => `รวม:${d}`),
-          ...dw.perPositionSummary.flatMap((p) => p.anchorDigits.map((d) => `${p.positionLabel}:${d}`))
-        ]
-      : [];
-    const anchorLine =
-      anchorLabels.length > 0 ? `\n📍 เลขยืนพื้น Dual-Window (60/40): ${anchorLabels.join(' · ')}` : '';
-    const hb = pred.hedgingBreakdown;
-
-    if (isWin4Mode) {
-      const all24 = pred.win4Breakdown.threeDigitStraight24Sets || [];
-      const hedge = pred.win4Breakdown.threeDigitDoubleHedgeSets || [];
-      return `📌 [${meta.name} · ออกเวลา ${meta.drawTimeLabel}]\n🗓️ งวด ${info.drawDateStr} (${info.dayOfWeek})${anchorLine}\n🔥 แกนวิน 4 ตัว: [ ${pred.win4Breakdown.coreDigits4.join(' - ')} ]\n👑 4 ชุดเน้น (เม็ดเดียว ${pred.win4Breakdown.megaThreeStraight}): ${pred.win4Breakdown.threeDigitStraightSets.join(' · ')} (ชนเฉลี่ย ${pred.deepAnalysis?.averageAgreementOutOf22 || 0}/22 แหล่ง)\n🎯 แตก 3 ตัว 24 ชุด: ${all24.join(' · ')}\n🛡️ 3 ตัวโต๊ด 4 ชุด: ${pred.win4Breakdown.threeDigitToadSets.join(' · ')}${hedge.length > 0 ? `\n⚡ กันเบิ้ล/หาม 4 ชุด: ${hedge.join(' · ')}` : ''}\n${statusLine}`;
-    }
-
-    const hedgeBlock = hb
-      ? `\n🛡️ แตกชุดกันทุน:\n   • 3 ตัวหน้า: ${hb.threeDigitFront.join(' · ')} | 3 ตัวหลัง: ${hb.threeDigitBack.join(' · ')}\n   • 2 ตัวหน้า: ${hb.twoDigitFront.join(' · ')} | 2 ตัวท้าย: ${hb.twoDigitBack.join(' · ')}`
-      : `\n🛡️ 3 โต๊ด / 2 ตัวท้าย: ${pred.backupThreeToad.slice(0, 3).join(', ')} / ${pred.backupTwoBack.slice(0, 4).join(', ')}`;
-
-    return `📌 [${meta.name} · ออกเวลา ${meta.drawTimeLabel}]\n🗓️ งวด ${info.drawDateStr} (${info.dayOfWeek})${anchorLine}\n👑 Super Number 4 ตัว: [ ${pred.superNumber4D} ] (ชนเฉลี่ย ${pred.deepAnalysis?.averageAgreementOutOf22 || 0}/${pred.totalSourcesAnalyzed || 22} แหล่ง)\n🎯 ชุดหัวกะทิ 4D (Dual-Window 60/40): ${sniperList.join(' · ')}${hedgeBlock}\n${statusLine}`;
+    return formatTelegramSectionHtml(pred, meta, {
+      includeSniperSets: telegramConfig.includeSniperSets !== false,
+      includeDefensiveScaling: telegramConfig.includeDefensiveScaling !== false,
+      includeBackups: telegramConfig.includeBackups !== false,
+      budgetSetsCount
+    });
   });
 
-  const leadMinutes = Math.min(240, Math.max(15, Number(telegramConfig.minutesBeforeDraw) || 90));
   const modeHeader =
     scheduleMode === 'per_lottery_offset'
-      ? `⏰ แจ้งเตือนก่อนหวยออก ${leadMinutes} นาที`
-      : `⏰ แจ้งเตือนรวมรอบเวลา ${telegramConfig.notifyTime} น.`;
+      ? `แจ้งเตือนก่อนหวยออก ${leadMinutes} นาที`
+      : `แจ้งเตือนรวมรอบเวลา ${telegramConfig.notifyTime} น.`;
 
-  const autoMsg = `🔔 แจ้งเตือนเลขเด็ด AI (${modeHeader} · ${readyToSend.length} สลาก)\n\n${sections.join('\n\n────────────────\n\n')}`;
+  const bannerHeader = `<b>🔔 แจ้งเตือนเลขเด็ด AI (${escapeTelegramHtml(modeHeader)} · ${readyToSend.length} สลาก)</b>`;
+  const footer = `<i>✨ สูตร Dual-Window 60/40 Pure Math · วิน 7 หลัก &amp; Smart Trim Top 60</i>`;
+  const chunkedMessages = chunkTelegramHtmlSections(bannerHeader, sections, footer);
 
   await dispatchTelegramMessage({
     botToken: effectiveToken,
     chatId: effectiveChatId,
     messageThreadId: telegramConfig.messageThreadId,
-    message: autoMsg,
+    message: chunkedMessages[0] || '',
+    messages: chunkedMessages,
+    parseMode: 'HTML',
     drawDate: readyToSend.map((d) => `${d.meta.shortName} ${d.info.drawDateStr}`).join(' / '),
     pinMessage: telegramConfig.pinMessage,
     disableNotification: telegramConfig.disableNotification,
@@ -1386,31 +1650,36 @@ async function runTelegramPreDrawTick(): Promise<{
   return {
     ok: true,
     status: 'sent',
+    bangkokDate: bangkok.dateIso,
+    bangkokTimeMinutes: bangkok.minutesOfDay,
     drawDate: readyToSend[0].info.drawDateIso,
     scheduleMode,
+    autoFetchedLotteries,
+    autoFetchErrors: Object.keys(autoFetchErrors).length > 0 ? autoFetchErrors : undefined,
     sentLotteries
   };
 }
 
-const handleTelegramCronTick = async (_req: Request, res: Response) => {
+const handleUnifiedCronTick = async (_req: Request, res: Response) => {
   try {
-    const result = await runTelegramPreDrawTick();
+    const result = await runUnifiedCronTick();
     res.json(result);
   } catch (err: any) {
     res.status(500).json({ ok: false, error: err?.message || 'cron_error' });
   }
 };
 
-app.all('/api/telegram/cron-tick', requireCronSecret, handleTelegramCronTick);
-app.all('/api/telegram/cron-trigger', requireCronSecret, handleTelegramCronTick);
-app.all('/api/telegram/cron', requireCronSecret, handleTelegramCronTick);
+app.all('/api/cron', requireCronSecret, handleUnifiedCronTick);
+app.all('/api/telegram/cron-tick', requireCronSecret, handleUnifiedCronTick);
+app.all('/api/telegram/cron-trigger', requireCronSecret, handleUnifiedCronTick);
+app.all('/api/telegram/cron', requireCronSecret, handleUnifiedCronTick);
 
 function startTelegramPreDrawScheduler() {
   setInterval(async () => {
     try {
-      await runTelegramPreDrawTick();
+      await runUnifiedCronTick();
     } catch (err: any) {
-      console.warn('[Telegram Scheduler] Error:', err?.message);
+      console.warn('[Cron Scheduler] Error:', err?.message);
     }
   }, 60 * 1000);
 }

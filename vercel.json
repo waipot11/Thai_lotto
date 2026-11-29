@@ -20,7 +20,7 @@
   ],
   "crons": [
     {
-      "path": "/api/telegram/cron-tick",
+      "path": "/api/cron",
       "schedule": "0 1 * * *"
     }
   ]

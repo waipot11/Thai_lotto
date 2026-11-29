@@ -10,6 +10,13 @@ import {
 } from '../types/lottery';
 import { LOTTERY_4D_LIST, LOTTERY_4D_META_MAP } from '../data/lottery4DDatabase';
 import {
+  MAX_TELEGRAM_CHARS,
+  escapeTelegramHtml,
+  formatTelegramSectionHtml,
+  stripTelegramHtml
+} from '../utils/telegramFormat';
+import { copyTextSafely } from '../utils/clipboard';
+import {
   Send,
   Calendar,
   Clock,
@@ -33,6 +40,71 @@ import {
 
 const TG_LOCAL_STORAGE_KEY = 'ai_lottery_4d_telegram_config_v1';
 
+function decodeTelegramEntities(text: string): string {
+  return text
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
+function renderSafeTelegramPreview(rawHtml: string): React.ReactNode[] {
+  const tokenRegex = /<(b|i|code|pre)>([\s\S]*?)<\/\1>/gi;
+  const nodes: React.ReactNode[] = [];
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+  let keyIdx = 0;
+
+  while ((match = tokenRegex.exec(rawHtml)) !== null) {
+    if (match.index > cursor) {
+      nodes.push(
+        <React.Fragment key={`txt-${keyIdx++}`}>
+          {decodeTelegramEntities(rawHtml.slice(cursor, match.index))}
+        </React.Fragment>
+      );
+    }
+    const tag = match[1].toLowerCase();
+    const inner = match[2];
+    if (tag === 'b') {
+      nodes.push(
+        <strong key={`b-${keyIdx++}`} className="font-bold text-white">
+          {renderSafeTelegramPreview(inner)}
+        </strong>
+      );
+    } else if (tag === 'i') {
+      nodes.push(
+        <em key={`i-${keyIdx++}`} className="italic text-slate-300">
+          {renderSafeTelegramPreview(inner)}
+        </em>
+      );
+    } else if (tag === 'code') {
+      nodes.push(
+        <code key={`c-${keyIdx++}`} className="font-mono text-[11px] text-amber-300 break-all">
+          {decodeTelegramEntities(inner)}
+        </code>
+      );
+    } else if (tag === 'pre') {
+      nodes.push(
+        <pre
+          key={`pre-${keyIdx++}`}
+          className="my-1.5 px-2.5 py-2 rounded-lg bg-[#0e1621] border border-slate-700/80 font-mono text-[11px] leading-relaxed text-emerald-300 overflow-x-auto tabular-nums"
+        >
+          {decodeTelegramEntities(inner)}
+        </pre>
+      );
+    }
+    cursor = match.index + match[0].length;
+  }
+
+  if (cursor < rawHtml.length) {
+    nodes.push(
+      <React.Fragment key={`tail-${keyIdx++}`}>
+        {decodeTelegramEntities(rawHtml.slice(cursor))}
+      </React.Fragment>
+    );
+  }
+  return nodes;
+}
+
 interface TelegramGroupViewProps {
   prediction: AIPrediction4DResult;
   nextDraw: NextDrawInfo;
@@ -49,7 +121,7 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
   const [config, setConfig] = useState<TelegramConfig>({
     isTelegramEnabled: true,
     scheduleMode: 'per_lottery_offset',
-    minutesBeforeDraw: 90,
+    minutesBeforeDraw: 60,
     daysBeforeDraw: 0,
     notifyTime: '15:00',
     botToken: '',
@@ -60,6 +132,7 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
     includeSniperSets: true,
     includeDefensiveScaling: true,
     includeBackups: true,
+    budgetSetsCount: 3,
     lotteryTypes: ['lao', 'malay', 'vietnam', 'thai', 'baac', 'gsb']
   });
 
@@ -137,103 +210,26 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
       : ['lao'];
 
   const generatedMessage = useMemo(() => {
-    const formatLotterySection = (pred: AIPrediction4DResult, showHeaderPrefix: boolean) => {
-      const cb = pred.circuitBreaker;
-      const lotteryLabel = pred.lotteryName || LOTTERY_4D_META_MAP[pred.lotteryType].name;
-      const isWin4Mode = pred.strategyMode === 'win4_3d';
-      const activeSets = isWin4Mode
-        ? pred.win4Breakdown.threeDigitStraightSets.slice(0, Math.max(1, cb.recommendedSetsCount || 1))
-        : pred.sniperSets.slice(0, Math.max(1, cb.recommendedSetsCount || 1)).map((s) => s.number4D);
-
-      const secLines: string[] = [];
-      if (showHeaderPrefix) {
-        secLines.push(`📌 [${lotteryLabel}]`);
-      }
-      secLines.push(`🗓️ งวด ${pred.drawDate} (${pred.dayOfWeek})`);
-
-      const dw = pred.dualWindowMomentum;
-      const anchorLabels = dw
-        ? [
-            ...dw.anchorDigitsOverall.map((d) => `รวม:${d}`),
-            ...dw.perPositionSummary.flatMap((p) => p.anchorDigits.map((d) => `${p.positionLabel}:${d}`))
-          ]
-        : [];
-      if (anchorLabels.length > 0) {
-        secLines.push(`📍 เลขยืนพื้น Dual-Window (60/40): ${anchorLabels.join(' · ')}`);
-      }
-
-      if (isWin4Mode) {
-        secLines.push(`🔥 แกนวิน 4 ตัวลงทุน: [ ${pred.win4Breakdown.coreDigits4.join(' - ')} ]`);
-        secLines.push(
-          `👑 4 ชุดเน้น (เม็ดเดียว ${pred.win4Breakdown.megaThreeStraight}): ${pred.win4Breakdown.threeDigitStraightSets.join(' · ')} (ชนเฉลี่ย ${pred.deepAnalysis?.averageAgreementOutOf22 || 0}/${pred.totalSourcesAnalyzed || 22} แหล่ง)`
-        );
-        if (config.includeSniperSets) {
-          const all24 = pred.win4Breakdown.threeDigitStraight24Sets || [];
-          secLines.push(`🎯 แตก 3 ตัว 24 ชุด (ไม่รวมเบิ้ล):`);
-          secLines.push(`   ${all24.slice(0, 12).join(' · ')}`);
-          secLines.push(`   ${all24.slice(12, 24).join(' · ')}`);
-        }
-        if (config.includeBackups) {
-          secLines.push(`🛡️ วิน 3 ตัวโต๊ด 4 ชุด: ${pred.win4Breakdown.threeDigitToadSets.join(' · ')}`);
-          if (pred.win4Breakdown.threeDigitDoubleHedgeSets?.length > 0) {
-            secLines.push(`⚡ กันเบิ้ล/หาม 4 ชุด: ${pred.win4Breakdown.threeDigitDoubleHedgeSets.join(' · ')}`);
-          }
-          secLines.push(`💎 วิน 2 ตัว 12 หาง: ${pred.win4Breakdown.twoDigitNoDouble12.slice(0, 8).join(' · ')}`);
-          if (pred.hedgingBreakdown) {
-            secLines.push(
-              `🛟 แตกชุดกันทุน 4D: 3 หน้า (${pred.hedgingBreakdown.threeDigitFront.join(',')}) | 2 หน้า-ท้าย (${pred.hedgingBreakdown.twoDigitFront.slice(0, 3).join(',')} / ${pred.hedgingBreakdown.twoDigitBack.slice(0, 3).join(',')})`
-            );
-          }
-        }
-      } else {
-        secLines.push(
-          `👑 Super Number 4 ตัว: [ ${pred.superNumber4D} ] (ชนเฉลี่ย ${pred.deepAnalysis?.averageAgreementOutOf22 || 0}/${pred.totalSourcesAnalyzed || 22} แหล่ง)`
-        );
-
-        if (config.includeSniperSets) {
-          secLines.push(`🎯 ชุดหัวกะทิ 4D (Dual-Window 60/40): ${pred.sniperSets.map((s) => s.number4D).join(' · ')}`);
-          if (pred.hotOutliersSummary.length > 0) {
-            secLines.push(
-              `🔥 Hot Outlier (>=2x): ${pred.hotOutliersSummary.map((h) => `${h.positionLabel} ${h.digit} (${h.ratioToAvg}x)`).join(' · ')}`
-            );
-          }
-        }
-
-        if (config.includeBackups) {
-          const hb = pred.hedgingBreakdown;
-          if (hb) {
-            secLines.push(`🛡️ แตกชุดกันทุน (จาก 4 ชุดหัวกะทิ):`);
-            secLines.push(`   • 3 ตัวเน้น (ตัดหน้า): ${hb.threeDigitFront.join(' · ')}`);
-            secLines.push(`   • 3 ตัวเน้น (ตัดหลัง): ${hb.threeDigitBack.join(' · ')}`);
-            secLines.push(`   • 2 ตัวเด่น (หน้า): ${hb.twoDigitFront.join(' · ')} | (ท้าย): ${hb.twoDigitBack.join(' · ')}`);
-          }
-          secLines.push(`🎯 3 ตัวโต๊ดกันพลาด: ${pred.backupThreeToad.slice(0, 3).join(' · ')}`);
-        }
-      }
-
-      if (config.includeDefensiveScaling) {
-        const cbEmoji =
-          cb.status === 'red_pause' ? '🔴' : cb.status === 'yellow_nearmiss' ? '🟡' : '🟢';
-        secLines.push(`${cbEmoji} สถานะพอร์ต: ${cb.statusTitle}`);
-        secLines.push(
-          `💰 งบแนะนำ: ${cb.recommendedBudgetBaht} บาท (${cb.recommendedSetsCount} ชุด: ${cb.status === 'red_pause' ? 'หยุดพัก 1 งวด' : activeSets.join(', ')})`
-        );
-      }
-
-      return secLines.join('\n');
+    const formatOpts = {
+      includeSniperSets: config.includeSniperSets,
+      includeDefensiveScaling: config.includeDefensiveScaling,
+      includeBackups: config.includeBackups,
+      budgetSetsCount: config.budgetSetsCount ?? 3
     };
 
     if (allPredictions && activeLotteryTypes.length > 1) {
-      const sections = activeLotteryTypes.map((t) =>
-        formatLotterySection(allPredictions[t] || prediction, true)
-      );
+      const sections = activeLotteryTypes.map((t) => {
+        const pred = allPredictions[t] || prediction;
+        const meta = LOTTERY_4D_META_MAP[pred.lotteryType];
+        return formatTelegramSectionHtml(pred, meta, formatOpts);
+      });
       return [
-        `📣 แจ้งเตือนเลขเด็ด AI กลุ่ม Telegram (ครบ ${activeLotteryTypes.length} สลาก)`,
-        `📊 ตารางชนเลขครบ 22 แหล่งข้อมูล · สถิติ 200 งวด`,
+        `<b>📣 แจ้งเตือนเลขเด็ด AI กลุ่ม Telegram (ครบ ${activeLotteryTypes.length} สลาก)</b>`,
+        `📊 สูตร Dual-Window 60/40 Pure Math · วิน 7 หลัก & Smart Trim Top 60`,
         '',
         sections.join('\n\n────────────────\n\n'),
         '',
-        `✨ บริหารพอร์ตตามสัญญาณ Defensive Scaling อย่างมีวินัยครับ!`
+        `<i>✨ บริหารพอร์ตตามสัญญาณไฟจราจรและเล่นกันทุนอย่างมีวินัยครับ</i>`
       ].join('\n');
     }
 
@@ -241,15 +237,14 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
       allPredictions && activeLotteryTypes.length === 1
         ? allPredictions[activeLotteryTypes[0]] || prediction
         : prediction;
-    const targetName = targetPred.lotteryName || LOTTERY_4D_META_MAP[targetPred.lotteryType].name;
+    const targetMeta = LOTTERY_4D_META_MAP[targetPred.lotteryType];
+    const targetName = escapeTelegramHtml(targetPred.lotteryName || targetMeta.name);
 
     return [
-      `📣 แจ้งเตือน Super Number 4D กลุ่ม Telegram [${targetName}]`,
-      `📊 ชนเลขครบ ${targetPred.totalSourcesAnalyzed || 22} แหล่ง · ความเสถียร 200 งวด: ${targetPred.consistencyScore}/100 (เข้า/เฉียด ${targetPred.nearMissOrWinRate200}%)`,
+      `<b>📣 แจ้งเตือนแนวทาง AI กลุ่ม Telegram [${targetName}]</b>`,
+      formatTelegramSectionHtml(targetPred, targetMeta, formatOpts),
       '',
-      formatLotterySection(targetPred, false),
-      '',
-      `✨ บริหารพอร์ตตามสัญญาณ Defensive Scaling อย่างมีวินัยครับ!`
+      `<i>✨ สูตร Dual-Window 60/40 Pure Math · วิน 7 หลัก · บริหารพอร์ตอย่างมีวินัยครับ</i>`
     ].join('\n');
   }, [
     prediction,
@@ -257,7 +252,8 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
     activeLotteryTypes,
     config.includeSniperSets,
     config.includeDefensiveScaling,
-    config.includeBackups
+    config.includeBackups,
+    config.budgetSetsCount
   ]);
 
   useEffect(() => {
@@ -488,6 +484,7 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
           chatId: config.chatId,
           messageThreadId: config.messageThreadId,
           message: customMessage,
+          parseMode: 'HTML',
           drawDate: prediction.drawDate,
           pinMessage: config.pinMessage,
           disableNotification: config.disableNotification,
@@ -523,14 +520,14 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
     }
   };
 
-  const handleCopyMessage = () => {
-    navigator.clipboard.writeText(customMessage);
+  const handleCopyMessage = async () => {
+    await copyTextSafely(stripTelegramHtml(customMessage));
     setCopiedMsg(true);
     setTimeout(() => setCopiedMsg(false), 2000);
   };
 
-  const handleCopyEnvKey = (keyName: string) => {
-    navigator.clipboard.writeText(keyName);
+  const handleCopyEnvKey = async (keyName: string) => {
+    await copyTextSafely(keyName);
     setCopiedEnvKey(keyName);
     setTimeout(() => setCopiedEnvKey(null), 2000);
   };
@@ -550,7 +547,7 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
   }, [nextDraw.daysUntilDraw, config.daysBeforeDraw]);
 
   const scheduleMode = config.scheduleMode || 'per_lottery_offset';
-  const leadMinutes = config.minutesBeforeDraw || 90;
+  const leadMinutes = config.minutesBeforeDraw || 60;
 
   const formatMinutesToTime = (totalMins: number) => {
     const safe = Math.max(0, totalMins);
@@ -708,7 +705,7 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
             </span>
             <span className="text-[11px] text-slate-400">
               Endpoint สำหรับ External Cron (แนะนำทุก 15 นาที):{' '}
-              <code className="text-sky-300 font-mono">/api/telegram/cron-tick</code>
+              <code className="text-sky-300 font-mono">/api/cron</code>
             </span>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs tabular-nums">
@@ -1051,16 +1048,28 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
                     desc: 'Group Chat ID (เช่น -1001234567890) หรือ @channelusername'
                   },
                   {
+                    keyName: 'SUPABASE_URL',
+                    active: Boolean(envStatus?.hasSupabasePersistence),
+                    preview: envStatus?.hasSupabasePersistence ? 'เชื่อมต่อ Supabase แล้ว' : undefined,
+                    desc: 'จัดเก็บฐานข้อมูล 200 งวดและประวัติแจ้งเตือนถาวรบน Supabase Cloud (ร่วมกับ SUPABASE_ANON_KEY)'
+                  },
+                  {
+                    keyName: 'SUPABASE_ANON_KEY',
+                    active: Boolean(envStatus?.hasSupabasePersistence),
+                    preview: envStatus?.hasSupabasePersistence ? 'พร้อมใช้งาน Supabase' : undefined,
+                    desc: 'Anon Key สำหรับอ่าน-เขียนตาราง app_kv_store ใน Supabase (Fallback อัตโนมัติหากไม่ตั้งค่า)'
+                  },
+                  {
                     keyName: 'KV_REST_API_URL',
                     active: Boolean(envStatus?.hasKvPersistence),
                     preview: envStatus?.hasKvPersistence ? 'เชื่อมต่อ Cloud KV แล้ว' : undefined,
-                    desc: 'จัดเก็บฐานข้อมูลสถิติและการแจ้งเตือนถาวรบน Vercel Serverless (ร่วมกับ KV_REST_API_TOKEN)'
+                    desc: 'ตัวเลือกเสริม: จัดเก็บข้อมูลบน Vercel KV / Upstash Redis (ร่วมกับ KV_REST_API_TOKEN)'
                   },
                   {
                     keyName: 'CRON_SECRET',
                     active: Boolean(envStatus?.hasCronSecret),
                     preview: envStatus?.hasCronSecret ? 'ป้องกัน Cron แล้ว' : undefined,
-                    desc: 'ป้องกันการยิง /api/telegram/cron-tick จากภายนอกโดยไม่ได้รับอนุญาต'
+                    desc: 'ป้องกันการยิง /api/cron (และ /api/telegram/cron-tick) จากภายนอกโดยไม่ได้รับอนุญาต'
                   },
                   {
                     keyName: 'ADMIN_API_SECRET',
@@ -1123,10 +1132,19 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
           {/* Message Composer */}
           <div className="rounded-2xl bg-slate-900/70 border border-slate-800 p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-              <h3 className="text-base font-bold text-white">รูปแบบข้อความสำหรับสมาชิกกลุ่ม Telegram</h3>
+              <div>
+                <h3 className="text-base font-bold text-white">รูปแบบข้อความสำหรับสมาชิกกลุ่ม Telegram</h3>
+                <p className="text-[11px] text-slate-400 font-mono tabular-nums mt-0.5">
+                  HTML Mode ·{' '}
+                  <span className={customMessage.length > MAX_TELEGRAM_CHARS ? 'text-amber-300 font-semibold' : 'text-slate-300'}>
+                    {customMessage.length.toLocaleString()} / {MAX_TELEGRAM_CHARS.toLocaleString()} ตัวอักษร
+                  </span>
+                  {customMessage.length > MAX_TELEGRAM_CHARS && ' (เกิน 4,096 — ระบบแบ่งส่งอัตโนมัติ)'}
+                </p>
+              </div>
               <button
                 onClick={handleCopyMessage}
-                className="text-xs text-sky-300 hover:text-white flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                className="text-xs text-sky-300 hover:text-white flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {copiedMsg ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                 <span>{copiedMsg ? 'คัดลอกแล้ว' : 'คัดลอกข้อความ'}</span>
@@ -1169,10 +1187,37 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
               </div>
             </div>
 
+            {/* Budget Sets Count Selector for Telegram Message */}
+            <div className="space-y-2">
+              <div className="text-xs font-semibold text-slate-300">
+                จำนวนชุด Diverse Sniper 4D ที่ส่งเข้ากลุ่ม (Budget Mode):
+              </div>
+              <div className="flex flex-wrap gap-2 text-xs tabular-nums">
+                {([1, 3, 4, 5, 12] as const).map((cnt) => {
+                  const activeCnt = config.budgetSetsCount ?? 3;
+                  const isSelected = activeCnt === cnt;
+                  return (
+                    <button
+                      key={cnt}
+                      type="button"
+                      onClick={() => handleSaveConfig({ budgetSetsCount: cnt })}
+                      className={`px-3 py-1.5 rounded-lg border font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        isSelected
+                          ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {cnt} ชุด ({(cnt * 120).toLocaleString()} บ.{cnt === 3 ? ' · ค่าเริ่มต้น' : ''})
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="flex flex-wrap gap-3 text-xs">
               {[
-                { key: 'includeSniperSets', label: 'ใส่ชุด Diverse Sniper 4 ชุด & Hot Outlier' },
-                { key: 'includeBackups', label: 'ใส่ชุด 3 ตัวโต๊ด & 2 ตัวท้ายประคอง' },
+                { key: 'includeSniperSets', label: 'ใส่ชุด Diverse Sniper (ตามงบที่เลือก) & Hot Outlier' },
+                { key: 'includeBackups', label: 'ใส่วิน 7 หลัก (35 โต๊ด · 15 เบิ้ล · Smart Trim 60) & 2 ตัวท้าย' },
                 { key: 'includeDefensiveScaling', label: 'ใส่สัญญาณ Defensive Scaling & งบแนะนำ' }
               ].map((opt) => {
                 const checked = Boolean(config[opt.key as keyof TelegramConfig]);
@@ -1284,11 +1329,11 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
                   <div className="w-8 h-8 rounded-full bg-sky-500 text-slate-950 font-black text-xs flex items-center justify-center shrink-0">
                     TG
                   </div>
-                  <div className="bg-[#182533] text-slate-100 border border-slate-700/60 rounded-2xl rounded-tl-none px-4 py-3 text-xs leading-relaxed whitespace-pre-line shadow-sm max-w-[90%]">
+                  <div className="bg-[#182533] text-slate-100 border border-slate-700/60 rounded-2xl rounded-tl-none px-4 py-3 text-xs leading-relaxed whitespace-pre-wrap shadow-sm max-w-[92%] break-words">
                     <div className="text-[11px] font-bold text-sky-400 mb-1">
                       {botVerifyResult?.firstName || 'AI หวยแม่นยำ Bot'}
                     </div>
-                    {customMessage}
+                    {renderSafeTelegramPreview(customMessage)}
                   </div>
                 </div>
               </div>

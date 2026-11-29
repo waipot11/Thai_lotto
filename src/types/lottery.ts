@@ -147,6 +147,61 @@ export interface HedgingBreakdown {
   twoDigitAllUnique: string[];
 }
 
+export interface Wheeling3DBreakdown {
+  coreDigits7: string[]; // 7 distinct core digits (70% board coverage) sorted ascending ('0'..'9')
+  coreDigits7Ranked: string[]; // 7 distinct core digits ranked by Dual-Window 60/40 score
+  top3Digits: string[]; // Top 3 ranked digits from coreDigits7Ranked
+  toad35Sets: string[]; // C(7,3) = 35 non-repeating sorted 3-digit toad sets
+  straight210Sets: string[]; // P(7,3) = 210 non-repeating 3-digit straight permutations from coreDigits7
+  smartTrim60Sets: string[]; // 3-Layer Smart Trim Top 60 sets (Layer 1 dead/bottom-2 kill, Layer 2 Sum 10-19 & 2:1/1:2, Layer 3 Anchor bonus -> Top 60, min 55-60)
+  double15Sets: string[]; // 15 double sets (AAB, ABA, BAA from Top 3 digits in coreDigits7)
+  deadDigitsByPos: {
+    hundred: string[];
+    ten: string[];
+    unit: string[];
+  };
+  smartTrimKillByPos: {
+    hundred: string[];
+    ten: string[];
+    unit: string[];
+  };
+  filterFunnel: {
+    totalPermutations: number; // 210
+    afterLayer1DeadKillCount: number; // After Layer 1 positional dead/bottom-2 kill
+    afterLayer2SumParityCount: number; // After Layer 2 Sum 10-19 & 2:1/1:2 parity filter
+    selectedSmartTrimCount: number; // 55-60 (target Top 60)
+    anchorMatchedInTop60Count: number; // How many of Smart Trim 60 sets contain Anchor Digit(s)
+  };
+}
+
+export interface Wheeling3DBacktestSummary {
+  totalEvaluated: number; // up to 200 draws
+  toad35HitCount: number;
+  toad35WinRatePercent: number;
+  double15HitCount: number;
+  double15WinRatePercent: number;
+  combined3DHitCount: number; // toad35 OR double15 hit
+  combined3DWinRatePercent: number;
+  sniper4DWinRatePercent: number;
+  advantageDeltaPercent: number; // toad35WinRatePercent - sniper4DWinRatePercent
+  // 210-Set Full vs Smart Trim Top 60 ROI comparison (1 Baht/set vs 1,000 Baht payout)
+  full210HitCount: number;
+  full210WinRatePercent: number;
+  full210TotalStakeBaht: number;
+  full210TotalPayoutBaht: number;
+  full210NetProfitBaht: number;
+  full210RoiPercent: number;
+  smartTrim60HitCount: number;
+  smartTrim60WinRatePercent: number;
+  smartTrim60AvgSetsCount: number;
+  smartTrim60TotalStakeBaht: number;
+  smartTrim60TotalPayoutBaht: number;
+  smartTrim60NetProfitBaht: number;
+  smartTrim60RoiPercent: number;
+  smartTrim60RoiDeltaPercent: number; // smartTrim60RoiPercent - full210RoiPercent
+  smartTrim60SavingsPerDrawBaht: number; // avg sets saved per draw vs 210 at 1 Baht/set
+}
+
 export type CircuitBreakerState = 'normal' | 'yellow_nearmiss' | 'red_pause';
 
 export interface CircuitBreakerAnalysis {
@@ -224,6 +279,7 @@ export interface Backtest4DReport {
   consistencyScore: number; // 0-100 stability metric
   weeklyBreakdown: WeeklyWinRateItem[];
   circuitBreaker: CircuitBreakerAnalysis;
+  wheeling3DBacktest?: Wheeling3DBacktestSummary;
   equityCurve: { index: number; label: string; cumulativeProfit: number }[];
   auditRows: Backtest4DAuditRow[];
 }
@@ -333,6 +389,8 @@ export interface AIPrediction4DResult {
   win4Breakdown: Win4StrategyBreakdown;
   dualWindowMomentum: DualWindowMomentumSummary;
   hedgingBreakdown: HedgingBreakdown;
+  wheeling3D: Wheeling3DBreakdown;
+  wheeling3DBacktest: Wheeling3DBacktestSummary;
   backupThreeToad: string[];
   backupTwoBack: string[];
   hotOutliersSummary: {
@@ -398,9 +456,11 @@ export interface TelegramConfig {
   includeSniperSets: boolean;
   includeDefensiveScaling: boolean;
   includeBackups: boolean;
+  budgetSetsCount?: 1 | 3 | 4 | 5 | 12; // Default 3 sets (360 Baht)
   lotteryTypes: Lottery4DType[];
   lastNotifiedDraw?: string;
   lastNotifiedByLottery?: Partial<Record<Lottery4DType, string>>;
+  lastAutoFetchedByLottery?: Partial<Record<Lottery4DType, string>>;
 }
 
 export interface TelegramEnvStatus {
@@ -408,6 +468,7 @@ export interface TelegramEnvStatus {
   botTokenPreview?: string;
   hasChatId: boolean;
   chatIdPreview?: string;
+  hasSupabasePersistence?: boolean;
   hasKvPersistence?: boolean;
   hasCronSecret?: boolean;
   hasAdminSecret?: boolean;
