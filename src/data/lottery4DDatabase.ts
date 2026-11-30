@@ -6,6 +6,7 @@ import {
   CircuitBreakerState,
   DeepAnalysisSection4D,
   DigitFrequencyItem,
+  DrawImportSource,
   DualWindowMomentumSummary,
   DualWindowPositionSummary,
   Filtered4DCandidate,
@@ -42,8 +43,9 @@ export const LOTTERY_4D_META_MAP: Record<Lottery4DType, Lottery4DMeta> = {
     drawDaysOfWeek: [1, 3, 5],
     drawTimeLabel: '20:30 น.',
     drawTimeMinutes: 20 * 60 + 30,
-    strictParsingRule: 'ใช้เลขชุด 4 ตัวท้ายของรางวัลหลัก 6 หลัก (ห้ามนำเลข 2 หลักหน้าหรือรางวัลอื่นมาปน)',
-    searchQueryHint: 'ผลหวยลาวพัฒนา เลข 4 ตัว ย้อนหลัง ล่าสุด',
+    strictParsingRule:
+      'ใช้เลขชุด 4 ตัวท้ายของรางวัลเลข 6 ตัวหลัก หวยลาวพัฒนา เท่านั้น (เช่น ออก 834286 ใช้ 4286 · ห้ามนำเลข 2 หลักหน้า เลข 2 ตัวล่าง หรือสลับหลักมาปน)',
+    searchQueryHint: 'ผลหวยลาวพัฒนา เลข 6 ตัว 4 ตัวท้าย ย้อนหลัง ล่าสุด',
     accentColor: 'emerald'
   },
   malay: {
@@ -449,6 +451,196 @@ export function getScheduledDrawDateStepBack(
   return formatIso(cursor);
 }
 
+const THAI_MONTH_TOKEN_MAP: { token: string; month: number }[] = [
+  { token: 'มกราคม', month: 1 },
+  { token: 'ม.ค.', month: 1 },
+  { token: 'มค', month: 1 },
+  { token: 'กุมภาพันธ์', month: 2 },
+  { token: 'ก.พ.', month: 2 },
+  { token: 'กพ', month: 2 },
+  { token: 'มีนาคม', month: 3 },
+  { token: 'มี.ค.', month: 3 },
+  { token: 'มีค', month: 3 },
+  { token: 'เมษายน', month: 4 },
+  { token: 'เม.ย.', month: 4 },
+  { token: 'เมย', month: 4 },
+  { token: 'พฤษภาคม', month: 5 },
+  { token: 'พ.ค.', month: 5 },
+  { token: 'พค', month: 5 },
+  { token: 'มิถุนายน', month: 6 },
+  { token: 'มิ.ย.', month: 6 },
+  { token: 'มิย', month: 6 },
+  { token: 'กรกฎาคม', month: 7 },
+  { token: 'ก.ค.', month: 7 },
+  { token: 'กค', month: 7 },
+  { token: 'สิงหาคม', month: 8 },
+  { token: 'ส.ค.', month: 8 },
+  { token: 'สค', month: 8 },
+  { token: 'กันยายน', month: 9 },
+  { token: 'ก.ย.', month: 9 },
+  { token: 'กย', month: 9 },
+  { token: 'ตุลาคม', month: 10 },
+  { token: 'ต.ค.', month: 10 },
+  { token: 'ตค', month: 10 },
+  { token: 'พฤศจิกายน', month: 11 },
+  { token: 'พ.ย.', month: 11 },
+  { token: 'พย', month: 11 },
+  { token: 'ธันวาคม', month: 12 },
+  { token: 'ธ.ค.', month: 12 },
+  { token: 'ธค', month: 12 }
+];
+
+function normalizeYearToCE(rawYear: number): number {
+  if (!Number.isFinite(rawYear)) return 2026;
+  if (rawYear > 2400) return rawYear - 543; // Buddhist Era 4-digit (e.g. 2569 -> 2026)
+  if (rawYear >= 40 && rawYear <= 99) return 1957 + rawYear; // 2-digit BE (e.g. 69 -> 2569 -> 2026)
+  if (rawYear >= 0 && rawYear < 40) return 2000 + rawYear;
+  return rawYear;
+}
+
+function buildValidIso(yearRaw: number, month: number, day: number): string | null {
+  const year = normalizeYearToCE(yearRaw);
+  if (year < 1990 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (
+    dt.getUTCFullYear() !== year ||
+    dt.getUTCMonth() !== month - 1 ||
+    dt.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${year}-${pad(month)}-${pad(day)}`;
+}
+
+// Parse Thai BE/CE dates & ISO dates consistently across manual entry, OCR, text cleaner, and AI search
+export function parseThaiOrIsoDate(
+  lotteryType: Lottery4DType,
+  rawDate?: string,
+  rawIso?: string,
+  idxFallback = 0
+): { dateIso: string; drawDate: string; dayOfWeek: string } {
+  let resolvedIso: string | null = null;
+
+  // 1. Try explicit rawDate first if rawIso wasn't explicitly distinct or if rawDate contains a real date
+  const cleanRawDate = (rawDate || '').trim();
+  if (cleanRawDate) {
+    const isoInText = cleanRawDate.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/);
+    if (isoInText) {
+      resolvedIso = buildValidIso(Number(isoInText[1]), Number(isoInText[2]), Number(isoInText[3]));
+    }
+    if (!resolvedIso) {
+      const slashMatch = cleanRawDate.match(/\b(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})\b/);
+      if (slashMatch) {
+        resolvedIso = buildValidIso(Number(slashMatch[3]), Number(slashMatch[2]), Number(slashMatch[1]));
+      }
+    }
+    if (!resolvedIso) {
+      const thaiMonth = THAI_MONTH_TOKEN_MAP.find((m) => cleanRawDate.includes(m.token));
+      if (thaiMonth) {
+        const nums = cleanRawDate.match(/\d{1,4}/g) || [];
+        const dayNum = Number(nums[0]);
+        const yearNum = nums.length >= 2 ? Number(nums[nums.length - 1]) : toBangkokDateParts().year;
+        if (dayNum >= 1 && dayNum <= 31) {
+          resolvedIso = buildValidIso(yearNum, thaiMonth.month, dayNum);
+        }
+      }
+    }
+  }
+
+  // 2. Fallback or override from rawIso (converting BE years like 2569 -> 2026)
+  const cleanIso = (rawIso || '').trim();
+  if (!resolvedIso && cleanIso) {
+    const mIso = cleanIso.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    if (mIso) {
+      resolvedIso = buildValidIso(Number(mIso[1]), Number(mIso[2]), Number(mIso[3]));
+    }
+  }
+
+  // 3. Schedule-aware step-back fallback when neither field had a parseable date
+  const dateIso = resolvedIso || getScheduledDrawDateStepBack(lotteryType, idxFallback, new Date());
+  const parsed = new Date(`${dateIso}T12:00:00Z`);
+  const dayOfWeek = !Number.isNaN(parsed.getTime())
+    ? THAI_DAY_NAMES[parsed.getUTCDay()]
+    : 'วันพุธ';
+  const drawDate =
+    cleanRawDate ||
+    (!Number.isNaN(parsed.getTime())
+      ? `${parsed.getUTCDate()} ${THAI_MONTH_NAMES[parsed.getUTCMonth()]} ${parsed.getUTCFullYear() + 543}`
+      : dateIso);
+
+  return { dateIso, drawDate, dayOfWeek };
+}
+
+const VERIFIED_THAI_ISO_SET = new Set(HISTORICAL_DRAWS.map((d) => d.dateIso));
+
+// Deduplicate by dateIso (real imported draws always overwrite synthetic 'database' draws on the same date,
+// and prune synthetic placeholders newer than the oldest imported real draw so seeded noise never pollutes live windows).
+export function mergeAndSanitizeLotteryDraws(
+  existing: LotteryDraw4D[],
+  incoming: Array<{ drawDate?: string; dateIso?: string; dayOfWeek?: string; number4D: string; rawPrize?: string; source?: DrawImportSource }>,
+  lotteryType: Lottery4DType,
+  defaultSource: DrawImportSource = 'manual'
+): { addedCount: number; updatedDraws: LotteryDraw4D[] } {
+  const byDate = new Map<string, LotteryDraw4D>();
+
+  for (const item of existing) {
+    if (!/^\d{4}$/.test(item?.number4D || '')) continue;
+    const norm = parseThaiOrIsoDate(lotteryType, item.drawDate, item.dateIso, 0);
+    const cleanedItem: LotteryDraw4D = {
+      ...item,
+      dateIso: norm.dateIso,
+      drawDate: norm.drawDate,
+      dayOfWeek: item.dayOfWeek || norm.dayOfWeek
+    };
+    const prev = byDate.get(cleanedItem.dateIso);
+    if (!prev || (prev.source === 'database' && cleanedItem.source !== 'database')) {
+      byDate.set(cleanedItem.dateIso, cleanedItem);
+    }
+  }
+
+  let addedCount = 0;
+  incoming.forEach((raw, idx) => {
+    const check = validateStrict4DNumber(raw.number4D, raw.rawPrize);
+    if (!check.valid) return;
+    const src = raw.source || defaultSource;
+    const { dateIso, drawDate, dayOfWeek } = parseThaiOrIsoDate(lotteryType, raw.drawDate, raw.dateIso, idx);
+    const existingAtDate = byDate.get(dateIso);
+    if (!existingAtDate || existingAtDate.source === 'database' || existingAtDate.number4D !== check.number4D) {
+      if (!existingAtDate || existingAtDate.source === 'database') addedCount++;
+    }
+    byDate.set(dateIso, {
+      id: `${lotteryType}-${dateIso}-${check.number4D}`,
+      lotteryType,
+      drawDate,
+      dateIso,
+      dayOfWeek: raw.dayOfWeek || dayOfWeek,
+      number4D: check.number4D,
+      rawPrize: raw.rawPrize,
+      source: src
+    });
+  });
+
+  const allEntries = Array.from(byDate.values());
+  const realDraws = allEntries.filter((d) => d.source !== 'database');
+  let finalDraws = allEntries;
+
+  if (realDraws.length > 0) {
+    const oldestRealIso = realDraws.reduce(
+      (minIso, d) => (d.dateIso < minIso ? d.dateIso : minIso),
+      realDraws[0].dateIso
+    );
+    finalDraws = allEntries.filter((d) => {
+      if (d.source !== 'database') return true;
+      if (lotteryType === 'thai' && VERIFIED_THAI_ISO_SET.has(d.dateIso)) return true;
+      return d.dateIso < oldestRealIso;
+    });
+  }
+
+  finalDraws.sort((a, b) => b.dateIso.localeCompare(a.dateIso));
+  return { addedCount, updatedDraws: finalDraws };
+}
+
 export function getNextDrawInfo4D(lotteryType: Lottery4DType, referenceDate = new Date()): NextDrawInfo {
   const meta = LOTTERY_4D_META_MAP[lotteryType];
   const bp = toBangkokDateParts(referenceDate);
@@ -737,22 +929,22 @@ const LOTTERY_TUNING_PROFILE: Record<Lottery4DType, LotteryTuningProfile> = {
     fullScoreWeight: 0.28,
     momentumWeight: 2.45,
     gapThreshold: 4,
-    repeatPenalty: -3.0,
+    repeatPenalty: -0.5,
     consensusWeight: 0.5,
     markovWeight: 1.15,
-    coldPauseMinStreak: 4,
+    coldPauseMinStreak: 6,
     label: 'รายวัน (Short-Momentum 14 งวด)'
   },
   lao: {
     recentWindowSize: 18,
     sharpMomentumDraws: 8,
     fullScoreWeight: 0.33,
-    momentumWeight: 2.25,
+    momentumWeight: 2.35,
     gapThreshold: 5,
-    repeatPenalty: -2.8,
+    repeatPenalty: -0.5,
     consensusWeight: 0.48,
-    markovWeight: 1.2,
-    coldPauseMinStreak: 3,
+    markovWeight: 1.25,
+    coldPauseMinStreak: 6,
     label: 'สัปดาห์ละ 3 งวด (Balanced 18 งวด)'
   },
   malay: {
@@ -761,10 +953,10 @@ const LOTTERY_TUNING_PROFILE: Record<Lottery4DType, LotteryTuningProfile> = {
     fullScoreWeight: 0.35,
     momentumWeight: 2.2,
     gapThreshold: 5,
-    repeatPenalty: -2.6,
+    repeatPenalty: -0.5,
     consensusWeight: 0.48,
     markovWeight: 1.25,
-    coldPauseMinStreak: 3,
+    coldPauseMinStreak: 6,
     label: 'สัปดาห์ละ 3 งวด (Balanced 18 งวด)'
   },
   thai: {
@@ -773,10 +965,10 @@ const LOTTERY_TUNING_PROFILE: Record<Lottery4DType, LotteryTuningProfile> = {
     fullScoreWeight: 0.45,
     momentumWeight: 1.75,
     gapThreshold: 6,
-    repeatPenalty: -3.2,
+    repeatPenalty: -0.6,
     consensusWeight: 0.45,
     markovWeight: 1.3,
-    coldPauseMinStreak: 3,
+    coldPauseMinStreak: 5,
     label: 'รายปักษ์ (Long-Regime 28 งวด)'
   },
   baac: {
@@ -1068,16 +1260,16 @@ function compute22SourcesRawVotes(
     },
     {
       id: 'src-17',
-      sourceName: '17. สูตรตัดเลขดับ-กันซ้ำสถิติ',
+      sourceName: '17. สูตรคัดเลขดับ-กันซ้ำสถิติ',
       category: 'สูตรเฉพาะ 4 ประเทศ',
       weight: 1.3,
       digits4D: [
-        hotByPos[0][0] === prev0[0] ? hotByPos[0][1] : hotByPos[0][0],
+        hotByPos[0][0] === prev0[0] && !momTopByPos[0].slice(0, 2).includes(prev0[0]) ? hotByPos[0][1] : hotByPos[0][0],
         hotByPos[1][0] === coldByPos[1][0] ? hotByPos[1][1] : hotByPos[1][0],
-        momTopByPos[2][0] === prev0[2] ? momTopByPos[2][1] : momTopByPos[2][0],
-        hotByPos[3][0] === prev0[3] ? hotByPos[3][1] : hotByPos[3][0]
+        momTopByPos[2][0] === prev0[2] && !momTopByPos[2].slice(0, 2).includes(prev0[2]) ? momTopByPos[2][1] : momTopByPos[2][0],
+        hotByPos[3][0] === prev0[3] && !momTopByPos[3].slice(0, 2).includes(prev0[3]) ? hotByPos[3][1] : hotByPos[3][0]
       ],
-      rationale: 'คัดกรองเลขดับสถิติและกันเลขซ้ำตำแหน่งงวดล่าสุด'
+      rationale: 'คัดกรองเลขดับสถิติและคงเลขไหลซ้ำที่มีโมเมนตัมระยะสั้นรองรับ'
     },
 
     // Category 4: สำนักเลขชน (5 sources)
@@ -1142,9 +1334,18 @@ function compute22SourcesRawVotes(
   return { definitions, posVoteCounts, posWeightedVotes, planetary };
 }
 
+// Prefer user-imported real draws for structural baseline when enough real history exists (>= 20 draws)
+// so seeded placeholders never distort real Dual-Window 200-draw structure.
+function selectFidelityPool(draws: LotteryDraw4D[]): LotteryDraw4D[] {
+  const valid = draws.filter((d) => /^\d{4}$/.test(d.number4D));
+  const realOnly = valid.filter((d) => d.source !== 'database');
+  if (realOnly.length >= 20) return realOnly;
+  return valid;
+}
+
 // Dual-Window Momentum Engine (Pure Math: 60% Last 7 Draws vs 40% 200-Draw Archive)
 function computeDualWindowMomentum(pool: LotteryDraw4D[]) {
-  const validPool = pool.filter((d) => /^\d{4}$/.test(d.number4D));
+  const validPool = selectFidelityPool(pool);
   const window7 = validPool.slice(0, Math.min(7, validPool.length));
   const window200 = validPool.slice(0, Math.min(200, validPool.length));
   const len7 = Math.max(1, window7.length);
@@ -1294,7 +1495,7 @@ function scoreDigitsForSniper4D(
   dayOfWeek = 'วันพุธ',
   adaptiveMultipliers?: number[]
 ) {
-  const pool = historyDraws;
+  const pool = selectFidelityPool(historyDraws);
   const tuning = LOTTERY_TUNING_PROFILE[lotteryType];
   const immediatePrev = pool[0]?.number4D || '';
   const stats = computePositional4DStats(pool);
@@ -1324,12 +1525,21 @@ function scoreDigitsForSniper4D(
         item.gapDraws >= tuning.gapThreshold
           ? Math.min(8, (item.gapDraws - (tuning.gapThreshold - 1)) * 1.1)
           : 0;
-      const repeatPenalty = immediatePrev[posIdx] === item.digit ? tuning.repeatPenalty : 0;
+      // Conditional Repeat Logic: NEVER penalize a live hot/repeating digit (>=2 hits in 7 draws or Hot Outlier);
+      // instead reward live repeat flow and apply only mild dampening on cold singletons.
+      let repeatAdjustment = 0;
+      if (immediatePrev[posIdx] === item.digit) {
+        if (dw.count7 >= 2 || item.isHotOutlier) {
+          repeatAdjustment = 1.25;
+        } else {
+          repeatAdjustment = tuning.repeatPenalty;
+        }
+      }
       const outlierBonus = item.isHotOutlier ? 5.5 : 0;
       const consensusBonus = posWeightedVotes[posIdx][dNum] * tuning.consensusWeight;
       return {
         digit: item.digit,
-        score: dualWindowScore + anchorBonus + gapBonus + repeatPenalty + outlierBonus + consensusBonus,
+        score: dualWindowScore + anchorBonus + gapBonus + repeatAdjustment + outlierBonus + consensusBonus,
         dualScore: dw.dualScore,
         isAnchor,
         isHotOutlier: item.isHotOutlier,
@@ -1341,7 +1551,7 @@ function scoreDigitsForSniper4D(
     return scored.sort((a, b) => b.score - a.score || b.dualScore - a.dualScore || Number(a.digit) - Number(b.digit));
   });
 
-  return { stats, dualWindow, rankedByPos, immediatePrev, definitions, posVoteCounts, planetary, markov, tuning };
+  return { stats, dualWindow, rankedByPos, immediatePrev, definitions, posVoteCounts, planetary, markov, tuning, effectivePool: pool };
 }
 
 // 2. Confidence-Weighted Diverse Sniper Sets (Requirement Safeguard #2)
@@ -1369,7 +1579,7 @@ export function generateConfidenceWeightedSniper4D(
   deepAnalysis: DeepAnalysisSection4D;
   rawSourceDigits22: [string, string, string, string][];
 } {
-  const { stats, dualWindow, rankedByPos, immediatePrev, definitions, posVoteCounts, planetary, markov, tuning } =
+  const { stats, dualWindow, rankedByPos, immediatePrev, definitions, posVoteCounts, planetary, markov, tuning, effectivePool } =
     scoreDigitsForSniper4D(historyDraws, lotteryType, dayOfWeek, adaptiveMultipliers);
   const positionNames = ['หลักพัน', 'หลักร้อย', 'หลักสิบ', 'หลักหน่วย'];
 
@@ -1386,10 +1596,13 @@ export function generateConfidenceWeightedSniper4D(
     }
   });
 
-  // Track usage count per position across up to 12 Sniper Sets (ranks 1-4 keep strict diversity; ranks 5-12 expand gracefully)
+  // Track usage count per position across up to 12 Sniper Sets + enforce distinct 2D-back & 3D-back tails on Top 4
   const usedPosCounts: Record<string, number>[] = [{}, {}, {}, {}];
   const rawSetDigits: [string, string, string, string][] = [];
   const chosen4Ds = new Set<string>();
+  const used2DBackTop4 = new Set<string>();
+  const used3DBackTop4 = new Set<string>();
+  const overallAnchorSetForScoring = new Set(dualWindow.anchorDigitsOverall);
 
   for (let setIdx = 0; setIdx < 12; setIdx++) {
     const digits: string[] = [];
@@ -1418,9 +1631,29 @@ export function generateConfidenceWeightedSniper4D(
                   ? 4
                   : 3;
           if (currentUses >= maxAllowed) return false;
+          if (pos === 2 && setIdx < 3) {
+            const wouldMatch3Prefix = rawSetDigits
+              .slice(0, setIdx)
+              .some((prevArr) => prevArr[0] === digits[0] && prevArr[1] === digits[1] && prevArr[2] === cand.digit);
+            if (wouldMatch3Prefix) return false;
+          }
           if (pos === 3) {
             const fullNum = `${digits.join('')}${cand.digit}`;
+            const tail2 = `${digits[2]}${cand.digit}`;
+            const tail3 = `${digits[1]}${digits[2]}${cand.digit}`;
             if (chosen4Ds.has(fullNum) || fullNum === immediatePrev) return false;
+            // Enforce unique 2D-back and 3D-back coverage across the Top 4 sets so default 3-set budget never duplicates tails
+            if (setIdx < 4 && (used2DBackTop4.has(tail2) || used3DBackTop4.has(tail3))) return false;
+            // Prevent Top 3 Sniper sets from sharing 3+ identical positions (e.g. 2848 & 2846)
+            if (setIdx < 3) {
+              const candArr = [digits[0], digits[1], digits[2], cand.digit];
+              const tooSimilarToTop3 = rawSetDigits.slice(0, setIdx).some((prevArr) => {
+                let samePos = 0;
+                for (let k = 0; k < 4; k++) if (prevArr[k] === candArr[k]) samePos++;
+                return samePos >= 3;
+              });
+              if (tooSimilarToTop3) return false;
+            }
           }
           return true;
         })
@@ -1432,10 +1665,12 @@ export function generateConfidenceWeightedSniper4D(
             pairLift = mat[prevDigitNum][cNum] * tuning.markovWeight;
           }
           const primaryAnchorBoost =
-            setIdx < 2 && posAnchors[0] === cand.digit && (usedPosCounts[pos][cand.digit] || 0) < 2
-              ? 6.0
+            setIdx < 3 && posAnchors[0] === cand.digit && (usedPosCounts[pos][cand.digit] || 0) < 2
+              ? 4.0
               : 0;
-          return { cand, combined: cand.score + pairLift + primaryAnchorBoost };
+          const overallAnchorBoost =
+            setIdx < 4 && overallAnchorSetForScoring.has(cand.digit) ? 2.2 : 0;
+          return { cand, combined: cand.score + pairLift + primaryAnchorBoost + overallAnchorBoost };
         })
         .sort((a, b) => b.combined - a.combined);
 
@@ -1446,11 +1681,16 @@ export function generateConfidenceWeightedSniper4D(
 
     let finalDigits = [...digits] as [string, string, string, string];
     let number4D = finalDigits.join('');
-    if (chosen4Ds.has(number4D) || number4D === immediatePrev) {
+    if (
+      chosen4Ds.has(number4D) ||
+      number4D === immediatePrev ||
+      (setIdx < 4 && used2DBackTop4.has(`${finalDigits[2]}${finalDigits[3]}`))
+    ) {
       let resolvedDup = false;
       for (const alt3 of rankedByPos[3]) {
         const altNum = `${finalDigits[0]}${finalDigits[1]}${finalDigits[2]}${alt3.digit}`;
-        if (!chosen4Ds.has(altNum) && altNum !== immediatePrev) {
+        const altTail2 = `${finalDigits[2]}${alt3.digit}`;
+        if (!chosen4Ds.has(altNum) && altNum !== immediatePrev && (setIdx >= 4 || !used2DBackTop4.has(altTail2))) {
           finalDigits[3] = alt3.digit;
           number4D = altNum;
           resolvedDup = true;
@@ -1461,7 +1701,8 @@ export function generateConfidenceWeightedSniper4D(
         outerResolve: for (const alt2 of rankedByPos[2]) {
           for (const alt3 of rankedByPos[3]) {
             const altNum = `${finalDigits[0]}${finalDigits[1]}${alt2.digit}${alt3.digit}`;
-            if (!chosen4Ds.has(altNum) && altNum !== immediatePrev) {
+            const altTail2 = `${alt2.digit}${alt3.digit}`;
+            if (!chosen4Ds.has(altNum) && altNum !== immediatePrev && (setIdx >= 4 || !used2DBackTop4.has(altTail2))) {
               finalDigits[2] = alt2.digit;
               finalDigits[3] = alt3.digit;
               number4D = altNum;
@@ -1473,14 +1714,18 @@ export function generateConfidenceWeightedSniper4D(
     }
 
     chosen4Ds.add(number4D);
+    if (setIdx < 4) {
+      used2DBackTop4.add(number4D.slice(-2));
+      used3DBackTop4.add(number4D.slice(-3));
+    }
     rawSetDigits.push(finalDigits);
   }
 
-  // Enforce Anchor Digit Lock on Top 4 elite sets: every primary positional anchor (Top 3 in BOTH 7-draw & 200-draw)
-  // MUST appear in >= 2 of the top 4 elite sets, while keeping all 12 sets unique.
-  const lockedAnchorPositions = new Set<string>(); // `${setIdx}:${pos}`
+  // Non-destructive Anchor Digit Lock: reinforce primary positional anchors in Top 4 ONLY when doing so
+  // preserves distinct 2D-back & 3D-back tails (never corrupts Markov 2D tails!).
+  const lockedAnchorPositions = new Set<string>();
   const eliteTop4Count = Math.min(4, rawSetDigits.length);
-  for (let pos = 0; pos < 4; pos++) {
+  for (let pos = 0; pos < 2; pos++) {
     const primaryAnchor = dualWindow.anchorDigitsByPos[pos][0];
     if (!primaryAnchor) continue;
 
@@ -1494,70 +1739,15 @@ export function generateConfidenceWeightedSniper4D(
       rawSetDigits[sIdx][pos] = primaryAnchor;
       const candidateStr = rawSetDigits[sIdx].join('');
       const hasDuplicate = rawSetDigits.some((other, oIdx) => oIdx !== sIdx && other.join('') === candidateStr);
-      if (!hasDuplicate && candidateStr !== immediatePrev) {
+      const dup3D = rawSetDigits
+        .slice(0, eliteTop4Count)
+        .some((other, oIdx) => oIdx !== sIdx && other.slice(1).join('') === candidateStr.slice(-3));
+      if (!hasDuplicate && !dup3D && candidateStr !== immediatePrev) {
         lockedAnchorPositions.add(`${sIdx}:${pos}`);
         countAtPos++;
       } else {
-        // Resolve collision on a non-locked position deterministically
-        let resolved = false;
-        for (const altPos of [3, 2, 1, 0]) {
-          if (altPos === pos || lockedAnchorPositions.has(`${sIdx}:${altPos}`)) continue;
-          const prevVal = rawSetDigits[sIdx][altPos];
-          for (const altCand of rankedByPos[altPos]) {
-            rawSetDigits[sIdx][altPos] = altCand.digit;
-            const resolvedStr = rawSetDigits[sIdx].join('');
-            const stillDup = rawSetDigits.some((other, oIdx) => oIdx !== sIdx && other.join('') === resolvedStr);
-            if (!stillDup && resolvedStr !== immediatePrev) {
-              resolved = true;
-              break;
-            }
-          }
-          if (resolved) break;
-          rawSetDigits[sIdx][altPos] = prevVal;
-        }
-        if (resolved) {
-          lockedAnchorPositions.add(`${sIdx}:${pos}`);
-          countAtPos++;
-        } else {
-          rawSetDigits[sIdx][pos] = backupOld;
-        }
+        rawSetDigits[sIdx][pos] = backupOld;
       }
-    }
-    rawSetDigits.slice(0, eliteTop4Count).forEach((d, sIdx) => {
-      if (d[pos] === primaryAnchor) lockedAnchorPositions.add(`${sIdx}:${pos}`);
-    });
-  }
-
-  // Enforce Overall Anchor Digits (Top 3 in BOTH 7-draw & 200-draw overall) appear in >= 2 of the top 4 elite sets
-  for (const overallAnchor of dualWindow.anchorDigitsOverall) {
-    let overallCount = rawSetDigits.slice(0, eliteTop4Count).filter((d) => d.includes(overallAnchor)).length;
-    if (overallCount >= 2) continue;
-
-    const bestPosOrder = ([0, 1, 2, 3] as const)
-      .map((p) => ({
-        p,
-        sc: rankedByPos[p].find((x) => x.digit === overallAnchor)?.score || 0
-      }))
-      .sort((a, b) => b.sc - a.sc)
-      .map((x) => x.p);
-
-    for (let sIdx = 0; sIdx < eliteTop4Count && overallCount < 2; sIdx++) {
-      if (rawSetDigits[sIdx].includes(overallAnchor)) continue;
-      let placed = false;
-      for (const p of bestPosOrder) {
-        if (lockedAnchorPositions.has(`${sIdx}:${p}`)) continue;
-        const oldVal = rawSetDigits[sIdx][p];
-        rawSetDigits[sIdx][p] = overallAnchor;
-        const candStr = rawSetDigits[sIdx].join('');
-        const dup = rawSetDigits.some((other, oIdx) => oIdx !== sIdx && other.join('') === candStr);
-        if (!dup && candStr !== immediatePrev) {
-          placed = true;
-          overallCount++;
-          break;
-        }
-        rawSetDigits[sIdx][p] = oldVal;
-      }
-      if (placed) continue;
     }
   }
 
@@ -1964,16 +2154,82 @@ export function generateConfidenceWeightedSniper4D(
   };
 
   // ================= 7-DIGIT 3D WHEELING ENGINE (วิน 7 หลักเป็น 3 ตัว & Smart Trim Top 60) =================
-  // 1. Select 7 distinct core digits (70% board coverage) from Dual-Window (60/40) + 22-source aggregate scores
+  // Compute Pure-3D (positions 1, 2, 3 only — NO pos-0 thousands-digit pollution) Dual-Window 60/40 + double propensity
+  const w7_3d = effectivePool.slice(0, Math.min(7, effectivePool.length));
+  const w15_3d = effectivePool.slice(0, Math.min(15, effectivePool.length));
+  const w200_3d = effectivePool.slice(0, Math.min(200, effectivePool.length));
+  const count3D_7 = Array(10).fill(0);
+  const count3D_15 = Array(10).fill(0);
+  const count3D_200 = Array(10).fill(0);
+  const gap3D = Array(10).fill(999);
+  const doublePropensity3D = Array(10).fill(0);
+
+  w200_3d.forEach((d, idx) => {
+    const s3 = d.number4D.slice(-3);
+    const inDrawCounts = Array(10).fill(0);
+    for (let p = 0; p < 3; p++) {
+      const dg = Number(s3[p]);
+      if (Number.isNaN(dg)) continue;
+      count3D_200[dg]++;
+      inDrawCounts[dg]++;
+      if (gap3D[dg] === 999) gap3D[dg] = idx;
+      if (idx < 7) count3D_7[dg]++;
+      if (idx < 15) count3D_15[dg]++;
+    }
+    for (let dg = 0; dg < 10; dg++) {
+      if (inDrawCounts[dg] >= 2) {
+        doublePropensity3D[dg] += idx < 25 ? 2.2 : 1.0;
+      }
+    }
+  });
+
+  const dw3dItems = Array.from({ length: 10 }, (_, dNum) => {
+    const pct7 = (count3D_7[dNum] / (Math.max(1, w7_3d.length) * 3)) * 100;
+    const pct15 = (count3D_15[dNum] / (Math.max(1, w15_3d.length) * 3)) * 100;
+    const pct200 = (count3D_200[dNum] / (Math.max(1, w200_3d.length) * 3)) * 100;
+    const dual3D = pct7 * 0.6 + pct200 * 0.4;
+    return {
+      digit: String(dNum),
+      pct7,
+      pct15,
+      pct200,
+      dual3D,
+      gap: gap3D[dNum]
+    };
+  });
+
+  const top3_3d_7 = [...dw3dItems].sort((a, b) => b.pct7 - a.pct7 || a.gap - b.gap).slice(0, 3).map((x) => x.digit);
+  const top3_3d_200 = [...dw3dItems].sort((a, b) => b.pct200 - a.pct200 || a.gap - b.gap).slice(0, 3).map((x) => x.digit);
+  const anchor3DSet = new Set(top3_3d_7.filter((d) => top3_3d_200.includes(d)));
+
+  // Pure 3D aggregate score (pos 1,2,3 positional consensus + 3D Dual-Window 60/40 + 15-draw surge + soft 3D anchor)
+  const core3DRankedItems = Array.from({ length: 10 }, (_, dNum) => {
+    const dStr = String(dNum);
+    const s1 = rankedByPos[1].find((x) => x.digit === dStr)?.score || 0;
+    const s2 = rankedByPos[2].find((x) => x.digit === dStr)?.score || 0;
+    const s3 = rankedByPos[3].find((x) => x.digit === dStr)?.score || 0;
+    const dw3 = dw3dItems[dNum];
+    const isAnchor3D = anchor3DSet.has(dStr);
+    const recency3DBonus = dw3.gap === 0 ? 1.4 : dw3.gap === 1 ? 0.7 : dw3.gap >= 6 ? 1.1 : 0;
+    const totalScore =
+      dw3.dual3D * 2.1 +
+      dw3.pct15 * 0.65 +
+      (s1 + s2 + s3) * 0.4 +
+      recency3DBonus +
+      (isAnchor3D ? 4.5 : 0);
+    return {
+      digit: dStr,
+      isAnchor3D,
+      dual3D: dw3.dual3D,
+      totalScore
+    };
+  }).sort((a, b) => b.totalScore - a.totalScore);
+
   const coreDigits7Ranked: string[] = [];
-  for (const oa of dualWindow.anchorDigitsOverall) {
-    if (!coreDigits7Ranked.includes(oa) && coreDigits7Ranked.length < 7) coreDigits7Ranked.push(oa);
-  }
-  for (const item of digitAggregateScores) {
+  for (const item of core3DRankedItems) {
     if (!coreDigits7Ranked.includes(item.digit) && coreDigits7Ranked.length < 7) coreDigits7Ranked.push(item.digit);
   }
   const coreDigits7 = [...coreDigits7Ranked].sort((a, b) => Number(a) - Number(b));
-  const coreSet7 = new Set(coreDigits7);
   const top3Digits = coreDigits7Ranked.slice(0, 3);
 
   // 2. 35 non-repeating 3-digit toad combinations C(7,3) = 35
@@ -1988,7 +2244,7 @@ export function generateConfidenceWeightedSniper4D(
 
   // 3. All 210 non-repeating 3-digit straight permutations P(7,3) = 7 * 6 * 5 = 210
   // No hard positional cut (ยกเลิกการตัดเลขดับประจำหลักแบบเด็ดขาด)
-  const overallAnchorSet = new Set(dualWindow.anchorDigitsOverall);
+  const overallAnchorSet = anchor3DSet.size > 0 ? anchor3DSet : new Set(dualWindow.anchorDigitsOverall);
 
   interface Perm210Candidate {
     num3: string;
@@ -2017,10 +2273,10 @@ export function generateConfidenceWeightedSniper4D(
         // Smart Trim filter: cut ONLY extreme sums (< 6 or > 24) and triples (111, 222, ...)
         const passFilter = !isTriple && sum >= 6 && sum <= 24;
 
-        // Dual-Window 60/40 overall digit score (position-agnostic, no positional locking)
-        const dwOverall1 = dualWindow.overallItems[n1]?.dualScore || 0;
-        const dwOverall2 = dualWindow.overallItems[n2]?.dualScore || 0;
-        const dwOverall3 = dualWindow.overallItems[n3]?.dualScore || 0;
+        // Pure-3D Dual-Window 60/40 + 3D Markov + 3D Optimal Sum Zone (no positional locking)
+        const dw3_1 = dw3dItems[n1]?.dual3D || 0;
+        const dw3_2 = dw3dItems[n2]?.dual3D || 0;
+        const dw3_3 = dw3dItems[n3]?.dual3D || 0;
         const dwPosSoft1 = dualWindow.posMetrics[1]?.items[n1]?.dualScore || 0;
         const dwPosSoft2 = dualWindow.posMetrics[2]?.items[n2]?.dualScore || 0;
         const dwPosSoft3 = dualWindow.posMetrics[3]?.items[n3]?.dualScore || 0;
@@ -2031,10 +2287,10 @@ export function generateConfidenceWeightedSniper4D(
 
         const baseScore = scoreThreeDigitPermutation(d1, d2, d3);
         const dualWindowScore =
-          (dwOverall1 + dwOverall2 + dwOverall3) * 1.4 +
-          (dwPosSoft1 + dwPosSoft2 + dwPosSoft3) * 0.35 +
-          overallAnchorHits * 6.0 +
-          baseScore * 0.25;
+          (dw3_1 + dw3_2 + dw3_3) * 1.45 +
+          (dwPosSoft1 + dwPosSoft2 + dwPosSoft3) * 0.4 +
+          overallAnchorHits * 4.5 +
+          baseScore * 0.35;
 
         all210Perms.push({
           num3: `${d1}${d2}${d3}`,
@@ -2060,7 +2316,7 @@ export function generateConfidenceWeightedSniper4D(
     .filter((p) => !p.passFilter)
     .sort((a, b) => b.dualWindowScore - a.dualWindowScore || a.num3.localeCompare(b.num3));
 
-  // Select Top 60 sets ranked by Dual-Window score without positional locking
+  // Select Top 60 sets ranked by 3D Dual-Window score without positional locking
   const smartTrim60List: Perm210Candidate[] = [...passedFilterPerms, ...fallbackPerms].slice(0, 60);
 
   const smartTrim60Sets = smartTrim60List.map((p) => p.num3);
@@ -2069,38 +2325,40 @@ export function generateConfidenceWeightedSniper4D(
       ? smartTrim60List.filter((p) => p.hasAnchor).length
       : smartTrim60List.filter((p) => top3Digits.some((td) => p.num3.includes(td))).length;
 
-  // 4. 15 double sets (AAB, ABA, BAA) anchored by Top 3 digits paired in coreDigits7 (5 top pairs x 3 = 15)
+  // 4. 15 double sets (AAB, ABA, BAA) across ALL (a, b) in coreDigits7 ranked by 3D double propensity + 3D Dual-Window
   const doublePairCandidates: { a: string; b: string; pairScore: number }[] = [];
-  for (const a of top3Digits) {
+  const coreScoreLookup = new Map(core3DRankedItems.map((item) => [item.digit, item.totalScore]));
+  for (const a of coreDigits7) {
+    const na = Number(a);
+    const aDblWeight = doublePropensity3D[na] * 2.4;
+    const aBase = (coreScoreLookup.get(a) || 0) * 1.15;
     for (const b of coreDigits7) {
       if (a === b) continue;
-      const pairScore =
-        scoreThreeDigitPermutation(a, a, b) +
-        scoreThreeDigitPermutation(a, b, a) +
-        scoreThreeDigitPermutation(b, a, a);
-      doublePairCandidates.push({ a, b, pairScore });
+      const bBase = (coreScoreLookup.get(b) || 0) * 0.75;
+      const permScore =
+        (scoreThreeDigitPermutation(a, a, b) +
+          scoreThreeDigitPermutation(a, b, a) +
+          scoreThreeDigitPermutation(b, a, a)) *
+        0.3;
+      doublePairCandidates.push({
+        a,
+        b,
+        pairScore: aDblWeight + aBase + bBase + permScore
+      });
     }
   }
   doublePairCandidates.sort((x, y) => y.pairScore - x.pairScore);
 
   const selectedDoublePairs: { a: string; b: string; pairScore: number }[] = [];
   const selectedPairKeys = new Set<string>();
-  // Guarantee each Top 3 digit is represented first
-  for (const a of top3Digits) {
-    const bestForA = doublePairCandidates.find((p) => p.a === a && !selectedPairKeys.has(`${p.a}${p.b}`));
-    if (bestForA) {
-      selectedDoublePairs.push(bestForA);
-      selectedPairKeys.add(`${bestForA.a}${bestForA.b}`);
-    }
-  }
-  // Fill remaining up to 5 pairs -> 5 * 3 = 15 unique double sets
+  const usedDoubledBaseCount: Record<string, number> = {};
   for (const p of doublePairCandidates) {
     if (selectedDoublePairs.length >= 5) break;
     const key = `${p.a}${p.b}`;
-    if (!selectedPairKeys.has(key)) {
-      selectedDoublePairs.push(p);
-      selectedPairKeys.add(key);
-    }
+    if ((usedDoubledBaseCount[p.a] || 0) >= 2 || selectedPairKeys.has(key)) continue;
+    selectedDoublePairs.push(p);
+    selectedPairKeys.add(key);
+    usedDoubledBaseCount[p.a] = (usedDoubledBaseCount[p.a] || 0) + 1;
   }
   const double15Sets: string[] = [];
   for (const p of selectedDoublePairs) {
@@ -2281,20 +2539,23 @@ export function evaluateMultiRegimeBacktest(
     smartTrim60TotalStakeBaht += wheeling3D.smartTrim60Sets.length;
 
     // Determine causal Circuit Breaker state BEFORE placing bet on this draw
-    // Never stop on 3 misses if still having near-misses; scale down to 1 set (120 Baht) instead!
+    // For 4D games (3 sets), 2 misses is normal variance — avoid dropping to 1 set indefinitely (death spiral).
+    // Yellow Near-Miss activates at >= 6 misses in 4D mode (scaling 3 -> 2 sets = 240 Baht) or >= 3 in Win-4 3D mode.
     const currentNaturalColdAvg = coldRunLengths.length > 0
       ? coldRunLengths.reduce((a, b) => a + b, 0) / coldRunLengths.length
       : 2.5;
+    const yellowThreshold = isWin4Mode ? 3 : 6;
+    const coldPauseThreshold = Math.max(tuning.coldPauseMinStreak, Math.ceil(currentNaturalColdAvg) + 2);
 
     let stateAtDraw: CircuitBreakerState = 'normal';
     let setsPlayedCount = 3; // Default 3-Set Elite Strategy (360 Baht)
 
-    if (coldStreakWithoutNearMiss > Math.max(tuning.coldPauseMinStreak, Math.ceil(currentNaturalColdAvg) + 1)) {
+    if (coldStreakWithoutNearMiss > coldPauseThreshold) {
       stateAtDraw = 'red_pause';
-      setsPlayedCount = 1;
-    } else if (consecutiveMisses >= 2) {
+      setsPlayedCount = 0;
+    } else if (consecutiveMisses >= yellowThreshold) {
       stateAtDraw = 'yellow_nearmiss';
-      setsPlayedCount = 1; // Defensive Scaling: 3 sets -> 1 set (120 Baht)
+      setsPlayedCount = isWin4Mode ? 1 : 2; // Keep 2 sets (240 Baht) in 4D mode so 2D/3D recovery stays alive
     }
 
     const candidateSetsAll = isWin4Mode
@@ -2499,7 +2760,7 @@ export function evaluateMultiRegimeBacktest(
       circuitBreakerStateAtDraw: stateAtDraw,
       detailText:
         stateAtDraw === 'yellow_nearmiss'
-          ? `${detailMap[bestHit]} · [โหมดประคองพอร์ต 1 ชุด 120 บ.]`
+          ? `${detailMap[bestHit]} · [โหมดประคองพอร์ต ${setsPlayedCount} ชุด ${setsPlayedCount * unitCost} บ.]`
           : stateAtDraw === 'red_pause'
             ? `${detailMap[bestHit]} · [สถานะหยุดพักชั่วคราว]`
             : detailMap[bestHit]
@@ -2594,7 +2855,12 @@ export function evaluateMultiRegimeBacktest(
     : `เดินหน้า 3 ชุดเจาะตรงค่าเริ่มต้น (360 บ.) เน้น Super Number ${focusHeadlineNum}`;
   let cbReason = `ไม่มีช่วงหลุดขาดสะสมผิดปกติ (หลุดติดต่อกันล่าสุด ${consecutiveMisses} งวด / ค่าเฉลี่ยธรรมชาติของ${LOTTERY_4D_META_MAP[lotteryType].shortName} อยู่ที่ ${naturalLosingStreakAvg} งวด)`;
 
-  if (coldStreakWithoutNearMiss > Math.max(tuning.coldPauseMinStreak, Math.ceil(naturalColdStreakAvg) + 1)) {
+  const liveYellowThreshold = isWin4Preview ? 3 : 6;
+  const liveColdThreshold = Math.max(tuning.coldPauseMinStreak, Math.ceil(naturalColdStreakAvg) + 2);
+  const liveYellowSets = isWin4Preview ? 1 : 2;
+  const liveYellowBudget = liveYellowSets * unitCost;
+
+  if (coldStreakWithoutNearMiss > liveColdThreshold) {
     cbStatus = 'red_pause';
     cbTitle = 'หยุดพักชั่วคราว (Cold Drift เกินค่าเฉลี่ย)';
     cbBadge = 'สถานะสีแดง · หยุดพักรอจังหวะสูตรฟื้นตัว';
@@ -2602,14 +2868,21 @@ export function evaluateMultiRegimeBacktest(
     recBudget = 0;
     defRec = `พัก 1 งวด (งบ 0 บ.) หรือดูเลขประคองโต๊ด ${latestPredictionPreview.backupThreeToad.slice(0, 2).join(' · ')} เพื่อสังเกตการณ์`;
     cbReason = `หลุดขาดโดยไม่ติดเลขเด่นเลยติดต่อกัน ${coldStreakWithoutNearMiss} งวด เกินค่าเฉลี่ยการหลุดขาดตามธรรมชาติ (${naturalColdStreakAvg} งวด) ของ${LOTTERY_4D_META_MAP[lotteryType].shortName}`;
-  } else if (consecutiveMisses >= 2 || (consecutiveMisses >= 1 && recentNearMissCount >= 1 && consecutiveMisses >= Math.floor(naturalLosingStreakAvg))) {
+  } else if (
+    consecutiveMisses >= liveYellowThreshold ||
+    (consecutiveMisses >= 2 && recentNearMissCount >= 1 && consecutiveMisses >= Math.max(4, Math.floor(naturalLosingStreakAvg)))
+  ) {
     cbStatus = 'yellow_nearmiss';
-    cbTitle = 'สูตรยังเกาะกลุ่ม (Near-Miss) - แนะนำให้ไปต่อด้วยงบประคองพอร์ต';
-    cbBadge = 'สถานะสีเหลือง · ลดขนาดพอร์ตอัตโนมัติ (1 ชุด 120 บ.)';
-    recSets = 1;
-    recBudget = 120;
-    defRec = `ลดพอร์ตเหลือ 1 ชุดเม็ดเดียว [${focusHeadlineNum}] (120 บ.) + เล่น 2 ตัวท้าย (${latestPredictionPreview.win4Breakdown.twoDigitNoDouble12.slice(0, 4).join(', ')}) / 3 ตัวโต๊ด (${latestPredictionPreview.win4Breakdown.threeDigitToadSets.slice(0, 2).join(', ')}) เน้นประคองทุน`;
-    cbReason = `แม้ยังไม่เข้าเต็มใน ${consecutiveMisses} งวดล่าสุด แต่ยังพบอาการเฉียด (Near-Miss) ${recentNearMissCount}/3 งวด (ติดเลขตรง 2 ตัวขึ้นไป) ระบบจึงไม่สั่งหยุดทิ้งโอกาส แต่ปรับลดงบเหลือ 120 บ. เพื่อเกาะรอบเข้าเป้า`;
+    cbTitle = 'สูตรยังเกาะกลุ่ม (Near-Miss) - ปรับพอร์ตประคองรอบเข้าเป้า';
+    cbBadge = isWin4Preview
+      ? 'สถานะสีเหลือง · ลดขนาดพอร์ตอัตโนมัติ (1 ชุด 120 บ.)'
+      : 'สถานะสีเหลือง · ลดขนาดพอร์ตอัตโนมัติ (2 ชุด 240 บ.)';
+    recSets = liveYellowSets;
+    recBudget = liveYellowBudget;
+    defRec = isWin4Preview
+      ? `ลดพอร์ตเหลือ 1 ชุดเม็ดเดียว [${focusHeadlineNum}] (120 บ.) + เล่น 2 ตัวท้าย (${latestPredictionPreview.win4Breakdown.twoDigitNoDouble12.slice(0, 4).join(', ')}) เน้นประคองทุน`
+      : `ปรับพอร์ตเป็น 2 ชุดคัดเน้น [${latestPredictionPreview.sniperSets.slice(0, 2).map((s) => s.number4D).join(' · ')}] (${liveYellowBudget} บ.) + ประคอง 2 ตัวท้าย (${latestPredictionPreview.backupTwoBack.slice(0, 4).join(', ')})`;
+    cbReason = `แม้ยังไม่เข้าเต็มใน ${consecutiveMisses} งวดล่าสุด แต่ยังพบอาการเฉียด (Near-Miss) ${recentNearMissCount}/3 งวด ระบบจึงปรับลดงบเหลือ ${liveYellowSets} ชุด (${liveYellowBudget} บ.) เพื่อรักษาจังหวะฟื้นตัวโดยไม่ตัดโอกาส`;
   }
 
   const circuitBreaker: CircuitBreakerAnalysis = {

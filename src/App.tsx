@@ -12,7 +12,8 @@ import {
   build4DPredictionSummary,
   getAllDefault4DStore,
   getDefault4DDraws,
-  getNextDrawInfo4D
+  getNextDrawInfo4D,
+  mergeAndSanitizeLotteryDraws
 } from './data/lottery4DDatabase';
 import { AIPrediction4DResult, Lottery4DType, LotteryDraw4D } from './types/lottery';
 
@@ -77,21 +78,11 @@ export default function App() {
           (d) => !serverRealKeys.has(`${d.dateIso}:${d.number4D}`)
         );
 
-        const realDates = new Set([
-          ...serverDraws.filter((d) => d.source !== 'database').map((d) => d.dateIso),
-          ...localRealDraws.map((d) => d.dateIso)
-        ]);
-
-        const mergedMap = new Map<string, LotteryDraw4D>();
-        for (const item of serverDraws) {
-          if (item.source === 'database' && realDates.has(item.dateIso)) continue;
-          mergedMap.set(`${item.dateIso}:${item.number4D}`, item);
-        }
-        for (const item of localRealDraws) {
-          mergedMap.set(`${item.dateIso}:${item.number4D}`, item);
-        }
-        const merged = Array.from(mergedMap.values()).sort((a, b) =>
-          b.dateIso.localeCompare(a.dateIso)
+        const { updatedDraws: merged } = mergeAndSanitizeLotteryDraws(
+          serverDraws,
+          localRealDraws,
+          lotteryType,
+          'manual'
         );
 
         if (missingOnServer.length > 0) {

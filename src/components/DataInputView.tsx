@@ -5,7 +5,7 @@ import {
   Lottery4DType,
   LotteryDraw4D
 } from '../types/lottery';
-import { LOTTERY_4D_META_MAP, validateStrict4DNumber } from '../data/lottery4DDatabase';
+import { LOTTERY_4D_META_MAP, parseThaiOrIsoDate, validateStrict4DNumber } from '../data/lottery4DDatabase';
 import { THAI_DAY_NAMES, THAI_MONTH_NAMES } from '../data/lotteryHistory';
 import {
   Globe,
@@ -74,6 +74,7 @@ export const DataInputView: React.FC<DataInputViewProps> = ({
   // Manual quick entry
   const [manualNumber, setManualNumber] = useState('');
   const [manualDate, setManualDate] = useState('');
+  const [manualDateIso, setManualDateIso] = useState('');
   const [manualError, setManualError] = useState<string | null>(null);
   const [isImporting, setIsImporting] = useState(false);
 
@@ -249,6 +250,11 @@ export const DataInputView: React.FC<DataInputViewProps> = ({
     }
 
     const todayIso = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().split('T')[0];
+    const resolvedDate =
+      manualDate.trim() || manualDateIso.trim()
+        ? parseThaiOrIsoDate(lotteryType, manualDate.trim() || undefined, manualDateIso.trim() || undefined, 0)
+        : parseThaiOrIsoDate(lotteryType, undefined, todayIso, 0);
+
     setIsImporting(true);
     try {
       const res = await fetch('/api/4d/draws/import', {
@@ -259,8 +265,8 @@ export const DataInputView: React.FC<DataInputViewProps> = ({
           source: 'manual',
           items: [
             {
-              drawDate: manualDate.trim() || undefined,
-              dateIso: todayIso,
+              drawDate: resolvedDate.drawDate,
+              dateIso: resolvedDate.dateIso,
               number4D: check.number4D
             }
           ]
@@ -275,6 +281,7 @@ export const DataInputView: React.FC<DataInputViewProps> = ({
       }
       setManualNumber('');
       setManualDate('');
+      setManualDateIso('');
     } catch (err: any) {
       setManualError(err?.message || 'เกิดข้อผิดพลาด');
     } finally {
@@ -829,15 +836,31 @@ export const DataInputView: React.FC<DataInputViewProps> = ({
               className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3.5 py-2.5 font-mono text-lg font-bold tracking-widest text-amber-300 focus:outline-none focus:border-amber-400"
             />
           </div>
-          <div>
-            <label className="block text-xs text-slate-400 mb-1">วันที่งวด (ถ้าเว้นว่างใช้วันนี้)</label>
-            <input
-              type="text"
-              value={manualDate}
-              onChange={(e) => setManualDate(e.target.value)}
-              placeholder="เช่น 27 พฤศจิกายน 2569"
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3.5 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
-            />
+          <div className="space-y-1.5">
+            <label className="block text-xs text-slate-400">วันที่งวด (ถ้าเว้นว่างใช้วันนี้)</label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input
+                type="date"
+                value={manualDateIso}
+                onChange={(e) => {
+                  const iso = e.target.value;
+                  setManualDateIso(iso);
+                  if (iso) {
+                    const parsed = parseThaiOrIsoDate(lotteryType, undefined, iso, 0);
+                    setManualDate(parsed.drawDate);
+                  }
+                }}
+                aria-label="เลือกวันที่งวดจากปฏิทิน"
+                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 font-mono text-xs text-slate-200 focus:outline-none focus:border-amber-400"
+              />
+              <input
+                type="text"
+                value={manualDate}
+                onChange={(e) => setManualDate(e.target.value)}
+                placeholder="หรือพิมพ์ 25 พ.ย. 69"
+                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+              />
+            </div>
           </div>
           {manualError && <p className="text-xs text-rose-400">{manualError}</p>}
           <button

@@ -12,7 +12,8 @@ import {
   getAllDefault4DStore,
   getDefault4DDraws,
   getNextDrawInfo4D,
-  getScheduledDrawDateStepBack,
+  mergeAndSanitizeLotteryDraws,
+  parseThaiOrIsoDate,
   validateStrict4DNumber
 } from './src/data/lottery4DDatabase.ts';
 import { THAI_DAY_NAMES, THAI_MONTH_NAMES } from './src/data/lotteryHistory.ts';
@@ -442,22 +443,7 @@ function normalizeDateFields(
   rawIso?: string,
   idxFallback = 0
 ) {
-  let dateIso = (rawIso || '').trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) {
-    dateIso = getScheduledDrawDateStepBack(lotteryType, idxFallback, new Date());
-  }
-  const parsed = new Date(`${dateIso}T12:00:00Z`);
-  const dayOfWeek = !Number.isNaN(parsed.getTime())
-    ? THAI_DAY_NAMES[parsed.getUTCDay()]
-    : 'วันพุธ';
-  const drawDate =
-    rawDate && rawDate.trim()
-      ? rawDate.trim()
-      : !Number.isNaN(parsed.getTime())
-        ? `${parsed.getUTCDate()} ${THAI_MONTH_NAMES[parsed.getUTCMonth()]} ${parsed.getUTCFullYear() + 543}`
-        : dateIso;
-
-  return { dateIso, drawDate, dayOfWeek };
+  return parseThaiOrIsoDate(lotteryType, rawDate, rawIso, idxFallback);
 }
 
 async function mergeDrawsIntoStore(
@@ -466,38 +452,10 @@ async function mergeDrawsIntoStore(
   source: DrawImportSource
 ): Promise<{ addedCount: number; updatedDraws: LotteryDraw4D[] }> {
   const existing = [...(drawsStore[lotteryType] || getDefault4DDraws(lotteryType))];
-  const byKey = new Map<string, LotteryDraw4D>();
-
-  for (const item of existing) {
-    byKey.set(`${item.dateIso}:${item.number4D}`, item);
-  }
-
-  let addedCount = 0;
-  incoming.forEach((raw, idx) => {
-    const check = validateStrict4DNumber(raw.number4D, raw.rawPrize);
-    if (!check.valid) return;
-
-    const { dateIso, drawDate, dayOfWeek } = normalizeDateFields(lotteryType, raw.drawDate, raw.dateIso, idx);
-    const key = `${dateIso}:${check.number4D}`;
-    if (!byKey.has(key)) {
-      addedCount++;
-    }
-    byKey.set(key, {
-      id: `${lotteryType}-${dateIso}-${check.number4D}`,
-      lotteryType,
-      drawDate,
-      dateIso,
-      dayOfWeek: raw.dayOfWeek || dayOfWeek,
-      number4D: check.number4D,
-      rawPrize: raw.rawPrize,
-      source
-    });
-  });
-
-  const sorted = Array.from(byKey.values()).sort((a, b) => b.dateIso.localeCompare(a.dateIso));
-  drawsStore[lotteryType] = sorted;
+  const { addedCount, updatedDraws } = mergeAndSanitizeLotteryDraws(existing, incoming, lotteryType, source);
+  drawsStore[lotteryType] = updatedDraws;
   await savePersistedStore();
-  return { addedCount, updatedDraws: sorted };
+  return { addedCount, updatedDraws };
 }
 
 // ================= 4D DATABASE & GEMINI SMART DATA EXTRACTOR ROUTES =================
