@@ -1987,63 +1987,15 @@ export function generateConfidenceWeightedSniper4D(
   }
 
   // 3. All 210 non-repeating 3-digit straight permutations P(7,3) = 7 * 6 * 5 = 210
-  const recent20ForKill = sortedForCycle.slice(0, 20);
+  // No hard positional cut (ยกเลิกการตัดเลขดับประจำหลักแบบเด็ดขาด)
   const overallAnchorSet = new Set(dualWindow.anchorDigitsOverall);
-
-  const inspectPosKillAndDead = (posIdx: 1 | 2 | 3) => {
-    const posAnchors = new Set(dualWindow.anchorDigitsByPos[posIdx]);
-    const seenInRecent20 = new Set(
-      recent20ForKill
-        .map((d) => d.number4D[posIdx])
-        .filter((ch) => typeof ch === 'string' && /^\d$/.test(ch))
-    );
-    const deadInCore = coreDigits7.filter(
-      (dg) => !seenInRecent20.has(dg) && !posAnchors.has(dg)
-    );
-    const deadAllDigits = coreDigits7.filter((dg) => !seenInRecent20.has(dg));
-    const deadFallback =
-      deadAllDigits.length > 0
-        ? deadAllDigits
-        : Array.from({ length: 10 }, (_, i) => String(i)).filter((dg) => !seenInRecent20.has(dg));
-
-    // Bottom 2 lowest-scoring digits inside coreDigits7 at this 3D position (excluding positional anchors)
-    const ascCore = [...rankedByPos[posIdx]]
-      .filter((x) => coreSet7.has(x.digit) && !posAnchors.has(x.digit))
-      .sort((a, b) => a.score - b.score || a.digit.localeCompare(b.digit));
-    const bottom2Core = ascCore.slice(0, 2).map((x) => x.digit);
-
-    const killDigits = Array.from(new Set([...deadInCore, ...bottom2Core])).slice(0, 2);
-    return {
-      deadDigits: deadFallback.slice(0, 3),
-      killDigits
-    };
-  };
-
-  const posInfoH = inspectPosKillAndDead(1);
-  const posInfoT = inspectPosKillAndDead(2);
-  const posInfoU = inspectPosKillAndDead(3);
-
-  const killHSet = new Set(posInfoH.killDigits);
-  const killTSet = new Set(posInfoT.killDigits);
-  const killUSet = new Set(posInfoU.killDigits);
-
-  const posAnchors1 = new Set(dualWindow.anchorDigitsByPos[1]);
-  const posAnchors2 = new Set(dualWindow.anchorDigitsByPos[2]);
-  const posAnchors3 = new Set(dualWindow.anchorDigitsByPos[3]);
-  const anyAnchorDigits = new Set([
-    ...dualWindow.anchorDigitsOverall,
-    ...dualWindow.anchorDigitsByPos[1],
-    ...dualWindow.anchorDigitsByPos[2],
-    ...dualWindow.anchorDigitsByPos[3]
-  ]);
 
   interface Perm210Candidate {
     num3: string;
     sum: number;
-    passLayer1: boolean;
-    passLayer2: boolean;
+    passFilter: boolean; // true when 6 <= sum <= 24 and not a triple (e.g. 111, 222)
     baseScore: number;
-    anchorBoostedScore: number;
+    dualWindowScore: number;
     hasAnchor: boolean;
   }
 
@@ -2060,32 +2012,36 @@ export function generateConfidenceWeightedSniper4D(
         const n2 = Number(d2);
         const n3 = Number(d3);
         const sum = n1 + n2 + n3;
-        const evenCount = (n1 % 2 === 0 ? 1 : 0) + (n2 % 2 === 0 ? 1 : 0) + (n3 % 2 === 0 ? 1 : 0);
+        const isTriple = d1 === d2 && d2 === d3;
 
-        // Layer 1: Positional dead & bottom-2 kill inside coreDigits7
-        const passLayer1 = !killHSet.has(d1) && !killTSet.has(d2) && !killUSet.has(d3);
-        // Layer 2: Sum 10-19 AND Even:Odd parity strictly 2:1 or 1:2 (evenCount === 1 || evenCount === 2)
-        const passLayer2 = sum >= 10 && sum <= 19 && (evenCount === 1 || evenCount === 2);
+        // Smart Trim filter: cut ONLY extreme sums (< 6 or > 24) and triples (111, 222, ...)
+        const passFilter = !isTriple && sum >= 6 && sum <= 24;
 
-        // Layer 3: Anchor Digit bonus
+        // Dual-Window 60/40 overall digit score (position-agnostic, no positional locking)
+        const dwOverall1 = dualWindow.overallItems[n1]?.dualScore || 0;
+        const dwOverall2 = dualWindow.overallItems[n2]?.dualScore || 0;
+        const dwOverall3 = dualWindow.overallItems[n3]?.dualScore || 0;
+        const dwPosSoft1 = dualWindow.posMetrics[1]?.items[n1]?.dualScore || 0;
+        const dwPosSoft2 = dualWindow.posMetrics[2]?.items[n2]?.dualScore || 0;
+        const dwPosSoft3 = dualWindow.posMetrics[3]?.items[n3]?.dualScore || 0;
+
         const uniqueDigits = Array.from(new Set([d1, d2, d3]));
         const overallAnchorHits = uniqueDigits.filter((dg) => overallAnchorSet.has(dg)).length;
-        const positionalAnchorHits =
-          (posAnchors1.has(d1) ? 1 : 0) +
-          (posAnchors2.has(d2) ? 1 : 0) +
-          (posAnchors3.has(d3) ? 1 : 0);
-        const hasAnchor =
-          uniqueDigits.some((dg) => anyAnchorDigits.has(dg)) || positionalAnchorHits > 0;
+        const hasAnchor = overallAnchorHits > 0;
+
         const baseScore = scoreThreeDigitPermutation(d1, d2, d3);
-        const anchorBonus = overallAnchorHits * 8.5 + positionalAnchorHits * 5.5;
+        const dualWindowScore =
+          (dwOverall1 + dwOverall2 + dwOverall3) * 1.4 +
+          (dwPosSoft1 + dwPosSoft2 + dwPosSoft3) * 0.35 +
+          overallAnchorHits * 6.0 +
+          baseScore * 0.25;
 
         all210Perms.push({
           num3: `${d1}${d2}${d3}`,
           sum,
-          passLayer1,
-          passLayer2,
+          passFilter,
           baseScore,
-          anchorBoostedScore: baseScore + anchorBonus,
+          dualWindowScore,
           hasAnchor
         });
       }
@@ -2096,44 +2052,20 @@ export function generateConfidenceWeightedSniper4D(
     .sort((a, b) => b.baseScore - a.baseScore || a.num3.localeCompare(b.num3))
     .map((p) => p.num3);
 
-  const afterLayer1Perms = all210Perms.filter((p) => p.passLayer1);
-  const afterLayer2Perms = afterLayer1Perms
-    .filter((p) => p.passLayer2)
-    .sort((a, b) => b.anchorBoostedScore - a.anchorBoostedScore || a.num3.localeCompare(b.num3));
+  const passedFilterPerms = all210Perms
+    .filter((p) => p.passFilter)
+    .sort((a, b) => b.dualWindowScore - a.dualWindowScore || a.num3.localeCompare(b.num3));
 
-  const sumParityFallbackPerms = all210Perms
-    .filter((p) => p.passLayer2 && !p.passLayer1)
-    .sort((a, b) => b.anchorBoostedScore - a.anchorBoostedScore || a.num3.localeCompare(b.num3));
+  const fallbackPerms = all210Perms
+    .filter((p) => !p.passFilter)
+    .sort((a, b) => b.dualWindowScore - a.dualWindowScore || a.num3.localeCompare(b.num3));
 
-  const remainingAnchorFirstPerms = all210Perms
-    .filter((p) => !p.passLayer2)
-    .sort((a, b) => b.anchorBoostedScore - a.anchorBoostedScore || a.num3.localeCompare(b.num3));
-
-  // Target Top 60 sets (guarantee 55-60 sets deterministically)
-  const smartTrim60List: Perm210Candidate[] = [];
-  const usedTrim60 = new Set<string>();
-  const targetTrimCap = 60;
-
-  for (const cand of afterLayer2Perms) {
-    if (smartTrim60List.length >= targetTrimCap) break;
-    if (!usedTrim60.has(cand.num3)) {
-      usedTrim60.add(cand.num3);
-      smartTrim60List.push(cand);
-    }
-  }
-  if (smartTrim60List.length < 55) {
-    for (const cand of [...sumParityFallbackPerms, ...remainingAnchorFirstPerms]) {
-      if (smartTrim60List.length >= targetTrimCap) break;
-      if (!usedTrim60.has(cand.num3)) {
-        usedTrim60.add(cand.num3);
-        smartTrim60List.push(cand);
-      }
-    }
-  }
+  // Select Top 60 sets ranked by Dual-Window score without positional locking
+  const smartTrim60List: Perm210Candidate[] = [...passedFilterPerms, ...fallbackPerms].slice(0, 60);
 
   const smartTrim60Sets = smartTrim60List.map((p) => p.num3);
   const anchorMatchedInTop60Count =
-    anyAnchorDigits.size > 0
+    overallAnchorSet.size > 0
       ? smartTrim60List.filter((p) => p.hasAnchor).length
       : smartTrim60List.filter((p) => top3Digits.some((td) => p.num3.includes(td))).length;
 
@@ -2184,19 +2116,19 @@ export function generateConfidenceWeightedSniper4D(
     smartTrim60Sets,
     double15Sets,
     deadDigitsByPos: {
-      hundred: posInfoH.deadDigits,
-      ten: posInfoT.deadDigits,
-      unit: posInfoU.deadDigits
+      hundred: [],
+      ten: [],
+      unit: []
     },
     smartTrimKillByPos: {
-      hundred: posInfoH.killDigits,
-      ten: posInfoT.killDigits,
-      unit: posInfoU.killDigits
+      hundred: [],
+      ten: [],
+      unit: []
     },
     filterFunnel: {
       totalPermutations: all210Perms.length,
-      afterLayer1DeadKillCount: afterLayer1Perms.length,
-      afterLayer2SumParityCount: afterLayer2Perms.length,
+      afterLayer1DeadKillCount: all210Perms.length,
+      afterLayer2SumParityCount: passedFilterPerms.length,
       selectedSmartTrimCount: smartTrim60Sets.length,
       anchorMatchedInTop60Count
     }

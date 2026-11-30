@@ -318,7 +318,7 @@ export const BacktestingView: React.FC<BacktestingViewProps> = ({
               </h3>
             </div>
             <div className="text-xs font-mono tabular-nums text-emerald-300">
-              โต๊ด 35 ชุดเข้า {report.wheeling3DBacktest.toad35HitCount}/{report.wheeling3DBacktest.totalEvaluated} งวด ({report.wheeling3DBacktest.toad35WinRatePercent}%) · กันเบิ้ล 15 เข้า {report.wheeling3DBacktest.double15HitCount} งวด
+              ตัวทำกำไรหลัก · โต๊ด 35 ชุดเข้า {report.wheeling3DBacktest.toad35HitCount}/{report.wheeling3DBacktest.totalEvaluated} งวด ({report.wheeling3DBacktest.toad35WinRatePercent}%) · กันเบิ้ล 15 เข้า {report.wheeling3DBacktest.double15HitCount} งวด
             </div>
           </div>
 
@@ -361,7 +361,7 @@ export const BacktestingView: React.FC<BacktestingViewProps> = ({
                 </tr>
                 <tr className="hover:bg-slate-950/50 bg-emerald-950/15">
                   <td className="py-2.5 px-3 font-sans font-semibold text-emerald-300">
-                    คัดพิเศษ Smart Trim Top 60 (กรอง 3 ชั้น)
+                    คัดพิเศษ Smart Trim Top 60 (ตัด Sum &lt;6/&gt;24 &amp; ตอง · ไม่ล็อกหลัก)
                   </td>
                   <td className="py-2.5 px-3 text-right text-emerald-300">
                     {report.wheeling3DBacktest.smartTrim60AvgSetsCount}

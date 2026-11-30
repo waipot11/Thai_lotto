@@ -133,7 +133,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     const w3 = prediction.wheeling3D;
     if (!w3) return;
     if (group === 'toad35') {
-      await copyTextSafely(w3.toad35Sets.join(' '));
+      await copyTextSafely(w3.toad35Sets.join(','));
       setCopiedToad35(true);
       setTimeout(() => setCopiedToad35(false), 2000);
     } else if (group === 'double15') {
@@ -951,17 +951,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {/* Header + Core 7 Digits */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-800 pb-4">
             <div className="space-y-1.5">
-              <div className="text-xs font-medium text-amber-400">
+              <div className="text-xs font-medium text-emerald-400">
                 7-Digit 3D Wheeling Engine · Dual-Window 60/40 Pure Math (70% Coverage)
               </div>
               <h2 className="text-xl font-bold text-white">
-                วิน 7 หลักเป็น 3 ตัว (โต๊ด 35 ชุด · เต็ม 210 ชุด · Smart Trim Top 60 · กันเบิ้ล 15)
+                วิน 7 หลักเป็น 3 ตัว — ชู 3 ตัวโต๊ด 35 ชุดเป็นตัวทำกำไรหลัก (พร้อมตรง Smart Trim Top 60 &amp; กันเบิ้ล 15)
               </h2>
               <p className="text-xs text-slate-400 font-mono tabular-nums">
-                กรอง 3 ชั้นจาก {prediction.wheeling3D.filterFunnel.totalPermutations} ชุดตรง → ชั้น 1 ตัดเลขดับ/คะแนนต่ำสุด เหลือ {prediction.wheeling3D.filterFunnel.afterLayer1DeadKillCount} ชุด → ชั้น 2 Sum 10–19 &amp; คู่:คี่ 2:1/1:2 เหลือ {prediction.wheeling3D.filterFunnel.afterLayer2SumParityCount} ชุด → ชั้น 3 ดันเลขยืนพื้น คัด Top {prediction.wheeling3D.filterFunnel.selectedSmartTrimCount} ชุด (ติดยืนพื้น {prediction.wheeling3D.filterFunnel.anchorMatchedInTop60Count} ชุด)
-              </p>
-              <p className="text-[11px] text-slate-400 font-mono tabular-nums">
-                เลขดับ 20 งวดล่าสุด · ร้อย [{prediction.wheeling3D.deadDigitsByPos.hundred.join(', ') || '-'}] · สิบ [{prediction.wheeling3D.deadDigitsByPos.ten.join(', ') || '-'}] · หน่วย [{prediction.wheeling3D.deadDigitsByPos.unit.join(', ') || '-'}] | ตัดชั้นที่ 1 · ร้อย [{prediction.wheeling3D.smartTrimKillByPos.hundred.join(', ')}] · สิบ [{prediction.wheeling3D.smartTrimKillByPos.ten.join(', ')}] · หน่วย [{prediction.wheeling3D.smartTrimKillByPos.unit.join(', ')}]
+                ยกเลิกการตัดเลขดับประจำหลักแบบเด็ดขาด · โต๊ด 35 ชุดขอแค่มาครบ 3 ตัวในวง 7 หลักก็เข้าเป้าทันที | ส่วน 3 ตัวตรง Smart Trim จาก {prediction.wheeling3D.filterFunnel.totalPermutations} ชุด ตัดเฉพาะ Sum &lt; 6 หรือ &gt; 24 และเลขตอง เหลือ {prediction.wheeling3D.filterFunnel.afterLayer2SumParityCount} ชุด → คัด Dual-Window Top {prediction.wheeling3D.filterFunnel.selectedSmartTrimCount} ชุด
               </p>
             </div>
 
@@ -1043,35 +1040,53 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           )}
 
-          {/* Group 1: 3 ตัวโต๊ด 35 ชุด (7x5 Grid) */}
-          <div className="space-y-3">
+          {/* Group 1: ตัวทำกำไรหลัก — 3 ตัวโต๊ด 35 ชุด (7x5 Grid + Comma Copy) */}
+          <div className="rounded-xl bg-emerald-950/20 border border-emerald-500/35 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-bold text-white">
-                  1. ชุด 3 ตัวโต๊ด (35 ชุด · ไม่ซ้ำหลัก C(7,3) · แถวละ 5 ชุด)
+              <div className="space-y-0.5">
+                <div className="text-[11px] font-bold text-emerald-400">
+                  กลยุทธ์หลักสำหรับเล่นจริง (Main Profit Strategy · ไม่สนตำแหน่ง)
+                </div>
+                <h3 className="text-sm sm:text-base font-bold text-white">
+                  1. ชุด 3 ตัวโต๊ด 35 ชุด (ไม่ซ้ำหลัก C(7,3) · แถวละ 5 ชุด)
                 </h3>
-                <p className="text-[11px] text-slate-400">
-                  จับคู่เลขเด่น 7 หลักเป็น 3 ตัวไม่ซ้ำกันครบ 35 ชุด · ครอบคลุม 70% ของกระดานเลข 0–9
+                <p className="text-[11px] text-slate-300">
+                  ขอแค่เลข 3 ตัวมาครบในวงเลขเด่น 7 หลัก ก็เข้าเป้าทันทีโดยไม่สนตำแหน่งและไม่ตัดเลขดับประจำหลัก
+                  {prediction.wheeling3DBacktest && (
+                    <span className="font-mono text-emerald-300">
+                      {' '}· Backtest {prediction.wheeling3DBacktest.totalEvaluated} งวด เข้า {prediction.wheeling3DBacktest.toad35HitCount} งวด ({prediction.wheeling3DBacktest.toad35WinRatePercent}%)
+                    </span>
+                  )}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => handleCopyWheelingGroup('toad35')}
-                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-emerald-300 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-xs font-bold text-slate-950 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                {copiedToad35 ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedToad35 ? 'คัดลอก 35 ชุดแล้ว' : 'คัดลอก 35 ชุด'}</span>
+                {copiedToad35 ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>
+                  {copiedToad35 ? 'คัดลอก 3 ตัวโต๊ด 35 ชุดแล้ว' : 'คัดลอก 3 ตัวโต๊ด 35 ชุด (คั่นด้วย ,)'}
+                </span>
               </button>
             </div>
             <div className="grid grid-cols-5 gap-2 font-mono tabular-nums">
               {prediction.wheeling3D.toad35Sets.map((num3) => (
                 <div
                   key={`toad35-${num3}`}
-                  className="py-2 rounded-lg bg-slate-950 border border-slate-800 text-center text-sm font-bold text-emerald-300"
+                  className="py-2 rounded-lg bg-slate-950 border border-emerald-500/25 text-center text-sm font-bold text-emerald-300"
                 >
                   {num3}
                 </div>
               ))}
+            </div>
+            <div className="rounded-lg bg-slate-950/90 border border-slate-800 px-3 py-2 space-y-1">
+              <div className="text-[11px] text-slate-400">
+                รูปแบบ 3 ตัวโต๊ด 35 ชุดพร้อมวาง (คั่นด้วย , ไม่มีช่องว่าง):
+              </div>
+              <div className="font-mono text-xs text-emerald-200 break-all select-all tabular-nums">
+                {prediction.wheeling3D.toad35Sets.join(',')}
+              </div>
             </div>
           </div>
 
@@ -1112,10 +1127,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div className="space-y-1">
                 <h3 className="text-sm font-bold text-white">
-                  3. วิน 3 ตัวตรง 210 ชุด &amp; คัดพิเศษ Smart Trim Top {prediction.wheeling3D.smartTrim60Sets.length} ชุด
+                  3. ตัวเลือกเล่น 3 ตัวตรง: วิน 210 ชุด &amp; คัดพิเศษ Smart Trim Top {prediction.wheeling3D.smartTrim60Sets.length} ชุด
                 </h3>
                 <p className="text-[11px] text-slate-400 font-mono tabular-nums">
-                  กรอง 3 ชั้น (เลขดับ/คะแนนต่ำสุด → Sum 10–19 &amp; คู่:คี่ 2:1/1:2 → ดันเลขยืนพื้น) เหลือ {prediction.wheeling3D.smartTrim60Sets.length} ชุด (ประหยัด {210 - prediction.wheeling3D.smartTrim60Sets.length} บ./งวด · เทียบเรท 1,000 บ.)
+                  ตัดเฉพาะผลรวมสุดโต่ง (Sum &lt; 6 หรือ &gt; 24) และเลขตอง (111, 222) แล้วจัดอันดับคะแนน Dual-Window คัด Top {prediction.wheeling3D.smartTrim60Sets.length} ชุดโดยไม่ล็อกตำแหน่งหลัก (ประหยัด {210 - prediction.wheeling3D.smartTrim60Sets.length} บ./งวด)
                 </p>
               </div>
 

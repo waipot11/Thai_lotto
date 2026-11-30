@@ -220,9 +220,13 @@ export function formatTelegramSectionHtml(
   if (w3) {
     const toadGrid = formatGridPreLines(w3.toad35Sets, 5); // 7 แถว x 5 คอลัมน์
     lines.push('');
-    lines.push(`<b>🎲 โซนที่ 2: ชุดวิน 7 หลัก → 3 ตัว</b>`);
-    lines.push(`📌 ชุด 3 ตัวโต๊ด 35 ชุด (7x5):`);
+    lines.push(`<b>🎲 โซนที่ 2: วิน 7 หลัก → 3 ตัว (ตัวทำกำไรหลักสำหรับเล่นจริง)</b>`);
+    lines.push(
+      `⭐ <b>ชุด 3 ตัวโต๊ด 35 ชุด</b> (เข้าเป้า ${btToad35Pct}% · มาครบ 3 ตัวในวง 7 หลักเข้าทันที ไม่สนตำแหน่ง):`
+    );
     lines.push(`<pre>${escapeTelegramHtml(toadGrid)}</pre>`);
+    lines.push(`📋 <b>คัดลอก 3 ตัวโต๊ด 35 ชุด (คั่นด้วย ,)</b>:`);
+    lines.push(`<code>${escapeTelegramHtml(w3.toad35Sets.join(','))}</code>`);
 
     if (includeBackups && w3.double15Sets.length > 0) {
       lines.push(
@@ -237,7 +241,7 @@ export function formatTelegramSectionHtml(
           : '';
       lines.push('');
       lines.push(
-        `📋 <b>ชุดคัดพิเศษ ${w3.smartTrim60Sets.length} ชุด (คั่นด้วย , · ทุน ${w3.smartTrim60Sets.length} บ.${escapeTelegramHtml(smartRoiStr)})</b>:`
+        `🎯 <b>ตัวเลือก 3 ตัวตรง Smart Trim ${w3.smartTrim60Sets.length} ชุด</b> (ตัดเฉพาะผลรวม &lt;6/&gt;24 &amp; เลขตอง · คัด Dual-Window ไม่ล็อกหลัก${escapeTelegramHtml(smartRoiStr)}):`
       );
       lines.push(`<code>${escapeTelegramHtml(w3.smartTrim60Sets.join(','))}</code>`);
     }
