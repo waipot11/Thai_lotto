@@ -574,7 +574,7 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
               ส่ง Super Number 4D เข้ากลุ่ม Telegram ทันที & อัตโนมัติ
             </h2>
             <p className="text-slate-300 text-sm mt-1">
-              ส่งแนวทางตามเวลาออกรางวัลจริงของทั้ง 6 สลาก (ธ.ก.ส. 10:30 · ออมสิน 14:00 · ไทย 16:00 · มาเลย์/ฮานอย 18:30 · ลาว 20:30 น.) พร้อมบันทึกประวัติแยกแต่ละสลาก
+              ส่งแนวทางตามเวลาออกรางวัลจริงของทั้ง 6 สลาก (ธ.ก.ส. 10:30 · ออมสิน 10:30 ครบ 11:10 · ไทย 16:00 · มาเลย์/ฮานอย 18:30 · ลาว 20:30 น.) พร้อม Auto-Fetch ตรวจผลหลังออกรางวัล
             </p>
           </div>
 
@@ -728,6 +728,9 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
                   <div className="text-[11px] text-slate-400 font-mono">ออก {lot.drawTimeLabel}</div>
                   <div className="text-[11px] text-sky-300 font-mono font-bold">
                     แจ้งเตือน {alertTimeStr} น.
+                  </div>
+                  <div className="text-[10px] text-emerald-400 font-mono">
+                    ดึงผล {lot.autoFetchTimeLabel}
                   </div>
                 </div>
               );

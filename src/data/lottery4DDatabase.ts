@@ -43,6 +43,8 @@ export const LOTTERY_4D_META_MAP: Record<Lottery4DType, Lottery4DMeta> = {
     drawDaysOfWeek: [1, 3, 5],
     drawTimeLabel: '20:30 น.',
     drawTimeMinutes: 20 * 60 + 30,
+    autoFetchTimeLabel: '20:45 น.',
+    autoFetchTimeMinutes: 20 * 60 + 45,
     strictParsingRule:
       'ใช้เลขชุด 4 ตัวท้ายของรางวัลเลข 6 ตัวหลัก หวยลาวพัฒนา เท่านั้น (เช่น ออก 834286 ใช้ 4286 · ห้ามนำเลข 2 หลักหน้า เลข 2 ตัวล่าง หรือสลับหลักมาปน)',
     searchQueryHint: 'ผลหวยลาวพัฒนา เลข 6 ตัว 4 ตัวท้าย ย้อนหลัง ล่าสุด',
@@ -59,6 +61,8 @@ export const LOTTERY_4D_META_MAP: Record<Lottery4DType, Lottery4DMeta> = {
     drawDaysOfWeek: [0, 3, 6],
     drawTimeLabel: '18:30 น.',
     drawTimeMinutes: 18 * 60 + 30,
+    autoFetchTimeLabel: '18:45 น.',
+    autoFetchTimeMinutes: 18 * 60 + 45,
     strictParsingRule: 'ใช้เฉพาะเลข 4 ตัวของรางวัลที่ 1 (1st Prize 4D) เท่านั้น ห้ามดึงรางวัลที่ 2/3 หรือ Special/Consolation',
     searchQueryHint: 'ผลหวยมาเลย์ 4D Magnum 1st Prize ย้อนหลัง ล่าสุด',
     accentColor: 'sky'
@@ -74,6 +78,8 @@ export const LOTTERY_4D_META_MAP: Record<Lottery4DType, Lottery4DMeta> = {
     drawDaysOfWeek: [0, 1, 2, 3, 4, 5, 6],
     drawTimeLabel: '18:30 น.',
     drawTimeMinutes: 18 * 60 + 30,
+    autoFetchTimeLabel: '18:45 น.',
+    autoFetchTimeMinutes: 18 * 60 + 45,
     strictParsingRule: 'ใช้เฉพาะเลขท้าย 4 ตัวของรางวัลพิเศษ (Đặc Biệt 5 หลัก ตัดเอา 4 ตัวท้าย) ห้ามใช้เลข 4 ตัวหน้าหรือรางวัลรอง',
     searchQueryHint: 'ผลหวยฮานอยปกติ รางวัลพิเศษ 4 ตัวท้าย ย้อนหลัง ล่าสุด',
     accentColor: 'rose'
@@ -89,6 +95,8 @@ export const LOTTERY_4D_META_MAP: Record<Lottery4DType, Lottery4DMeta> = {
     drawDaysOfWeek: [],
     drawTimeLabel: '16:00 น.',
     drawTimeMinutes: 16 * 60,
+    autoFetchTimeLabel: '16:15 น.',
+    autoFetchTimeMinutes: 16 * 60 + 15,
     strictParsingRule: 'ดึงเฉพาะ "เลขท้าย 4 ตัวของรางวัลที่ 1" (6 หลัก ตัดเอา 4 ตัวท้าย) ห้ามดึงเลข 4 ตัวหน้าหรือเลขหน้า/ท้าย 3 ตัวเด็ดขาด',
     searchQueryHint: 'ผลสลากกินแบ่งรัฐบาล รางวัลที่ 1 ย้อนหลัง ล่าสุด',
     accentColor: 'amber'
@@ -104,6 +112,8 @@ export const LOTTERY_4D_META_MAP: Record<Lottery4DType, Lottery4DMeta> = {
     drawDaysOfWeek: [],
     drawTimeLabel: '10:30 น.',
     drawTimeMinutes: 10 * 60 + 30,
+    autoFetchTimeLabel: '10:50 น.',
+    autoFetchTimeMinutes: 10 * 60 + 50,
     strictParsingRule: 'ใช้เลขท้าย 4 ตัว (และ 3 ตัวท้าย) ของรางวัลที่ 1 สลาก ธ.ก.ส. 7 หลัก สำหรับระบบวิน 4 ตัวแตก 3 ตัว',
     searchQueryHint: 'ผลสลาก ธ.ก.ส. รางวัลที่ 1 ย้อนหลัง ล่าสุด',
     accentColor: 'teal'
@@ -115,12 +125,16 @@ export const LOTTERY_4D_META_MAP: Record<Lottery4DType, Lottery4DMeta> = {
     countryCode: 'TH',
     countryName: 'ประเทศไทย',
     strategyMode: 'win4_3d',
-    scheduleLabel: 'ออกทุกวันที่ 1 และ 16 ของเดือน เวลา 14:00 น.',
+    scheduleLabel: 'ออกทุกวันที่ 1 และ 16 ของเดือน เวลา 10:30 น. (ประกาศผลครบ 11:10 น.)',
     drawDaysOfWeek: [],
-    drawTimeLabel: '14:00 น.',
-    drawTimeMinutes: 14 * 60,
-    strictParsingRule: 'ใช้เลขท้าย 4 ตัว (และ 3 ตัวท้าย) ของรางวัลที่ 1 สลากออมสิน 7 หลัก สำหรับระบบวิน 4 ตัวแตก 3 ตัว',
-    searchQueryHint: 'ผลสลากออมสิน รางวัลที่ 1 ย้อนหลัง ล่าสุด',
+    drawTimeLabel: '10:30 น. (ครบ 11:10 น.)',
+    drawTimeMinutes: 10 * 60 + 30,
+    resultCompleteMinutes: 11 * 60 + 10,
+    autoFetchTimeLabel: '11:20 น.',
+    autoFetchTimeMinutes: 11 * 60 + 20,
+    strictParsingRule:
+      'ค้นหาเฉพาะ "ผลสลากออมสินพิเศษ" (ออก 10:30 น. ประกาศผลครบ 11:10 น.) ใช้เลขท้าย 4 ตัว (และ 3 ตัวท้าย) ของรางวัลที่ 1 สลากออมสิน 7 หลัก ห้ามดึงผลหวยรัฐบาลไทยภาคบ่าย (16:00 น.) มาปนเด็ดขาด',
+    searchQueryHint: 'ผลสลากออมสินพิเศษ รางวัลที่ 1 ย้อนหลัง ล่าสุด',
     accentColor: 'pink'
   }
 };
@@ -647,7 +661,9 @@ export function getNextDrawInfo4D(lotteryType: Lottery4DType, referenceDate = ne
   const pad = (n: number) => String(n).padStart(2, '0');
 
   const todayBangkok = new Date(bp.year, bp.month, bp.day);
-  const isPastTodayCutoff = bp.minutesOfDay > meta.drawTimeMinutes + 30;
+  const cutoffMinutes =
+    meta.resultCompleteMinutes !== undefined ? meta.resultCompleteMinutes + 5 : meta.drawTimeMinutes + 30;
+  const isPastTodayCutoff = bp.minutesOfDay > cutoffMinutes;
 
   const findNextFrom = (start: Date): Date => {
     if (lotteryType === 'baac') {
@@ -2153,15 +2169,19 @@ export function generateConfidenceWeightedSniper4D(
     rationale: `คัดแกนวิน 4 ตัว [ ${coreDigits4.join(' - ')} ] ด้วย Adaptive 22 แหล่ง + Markov คู่เลข (โซนแต้ม 3 ตัว ${markov.optimal3DSumMin}–${markov.optimal3DSumMax}) → แตก 24 ชุดเล่นร่วมกับ 4 ชุดเน้น`
   };
 
-  // ================= 7-DIGIT 3D WHEELING ENGINE (วิน 7 หลักเป็น 3 ตัว & Smart Trim Top 60) =================
-  // Compute Pure-3D (positions 1, 2, 3 only — NO pos-0 thousands-digit pollution) Dual-Window 60/40 + double propensity
+  // ================= 7-DIGIT 3D WHEELING ENGINE: 6 HOT + 1 COLD REBOUND =================
+  // Pos 1..6 (6 เลขร้อน): Top 6 highest-scoring digits from Dual-Window Momentum (60% 7-draw + 40% 200-draw)
+  // Pos 7 (1 เลขเย็นกันน็อก): Longest absent digit in 3D last-3 positions over last 20 draws (if in Top 6, pick next longest)
   const w7_3d = effectivePool.slice(0, Math.min(7, effectivePool.length));
   const w15_3d = effectivePool.slice(0, Math.min(15, effectivePool.length));
+  const w20_3d = effectivePool.slice(0, Math.min(20, effectivePool.length));
   const w200_3d = effectivePool.slice(0, Math.min(200, effectivePool.length));
   const count3D_7 = Array(10).fill(0);
   const count3D_15 = Array(10).fill(0);
+  const count3D_20 = Array(10).fill(0);
   const count3D_200 = Array(10).fill(0);
   const gap3D = Array(10).fill(999);
+  const gap3D_20 = Array(10).fill(w20_3d.length);
   const doublePropensity3D = Array(10).fill(0);
 
   w200_3d.forEach((d, idx) => {
@@ -2175,6 +2195,10 @@ export function generateConfidenceWeightedSniper4D(
       if (gap3D[dg] === 999) gap3D[dg] = idx;
       if (idx < 7) count3D_7[dg]++;
       if (idx < 15) count3D_15[dg]++;
+      if (idx < 20) {
+        count3D_20[dg]++;
+        if (gap3D_20[dg] === w20_3d.length) gap3D_20[dg] = idx;
+      }
     }
     for (let dg = 0; dg < 10; dg++) {
       if (inDrawCounts[dg] >= 2) {
@@ -2194,7 +2218,10 @@ export function generateConfidenceWeightedSniper4D(
       pct15,
       pct200,
       dual3D,
-      gap: gap3D[dNum]
+      gap: gap3D[dNum],
+      gapIn20: gap3D_20[dNum],
+      countIn20: count3D_20[dNum],
+      countIn200: count3D_200[dNum]
     };
   });
 
@@ -2202,7 +2229,47 @@ export function generateConfidenceWeightedSniper4D(
   const top3_3d_200 = [...dw3dItems].sort((a, b) => b.pct200 - a.pct200 || a.gap - b.gap).slice(0, 3).map((x) => x.digit);
   const anchor3DSet = new Set(top3_3d_7.filter((d) => top3_3d_200.includes(d)));
 
-  // Pure 3D aggregate score (pos 1,2,3 positional consensus + 3D Dual-Window 60/40 + 15-draw surge + soft 3D anchor)
+  // Pure Dual-Window Momentum (60% 7-draw + 40% 200-draw) ranking across 3D last-3 positions
+  const dualWindow3DRanked = [...dw3dItems].sort(
+    (a, b) =>
+      b.dual3D - a.dual3D ||
+      b.pct7 - a.pct7 ||
+      b.pct200 - a.pct200 ||
+      a.gap - b.gap ||
+      Number(a.digit) - Number(b.digit)
+  );
+
+  // Positions 1..6: Top 6 Hot digits strictly from Dual-Window Momentum (60/40)
+  const hotDigits6 = dualWindow3DRanked.slice(0, 6).map((x) => x.digit);
+  const hot6Set = new Set(hotDigits6);
+
+  // Baseline Top 7 Hot digits (old "7 เลขร้อน" formula) for honest A/B comparison in 200-draw backtest
+  const hotDigits7Baseline = dualWindow3DRanked
+    .slice(0, 7)
+    .map((x) => x.digit)
+    .sort((a, b) => Number(a) - Number(b));
+
+  // Position 7: Longest Absent Digit in last 20 draws NOT already in Top 6 Hot
+  const coldReboundRanked = [...dw3dItems]
+    .filter((x) => !hot6Set.has(x.digit))
+    .sort(
+      (a, b) =>
+        b.gapIn20 - a.gapIn20 ||
+        a.countIn20 - b.countIn20 ||
+        b.gap - a.gap ||
+        a.countIn200 - b.countIn200 ||
+        Number(a.digit) - Number(b.digit)
+    );
+  const coldPick = coldReboundRanked[0] || dualWindow3DRanked[6];
+  const coldReboundDigit = coldPick.digit;
+  const coldReboundGapDraws = coldPick.gap === 999 ? w200_3d.length : coldPick.gap;
+
+  // Combined 7 core digits: 6 Hot + 1 Cold Rebound
+  const coreDigits7Ranked: string[] = [...hotDigits6, coldReboundDigit];
+  const coreDigits7 = [...coreDigits7Ranked].sort((a, b) => Number(a) - Number(b));
+  const top3Digits = hotDigits6.slice(0, 3);
+
+  // Lookup score for double15Sets pairing among selected 7 digits
   const core3DRankedItems = Array.from({ length: 10 }, (_, dNum) => {
     const dStr = String(dNum);
     const s1 = rankedByPos[1].find((x) => x.digit === dStr)?.score || 0;
@@ -2210,27 +2277,12 @@ export function generateConfidenceWeightedSniper4D(
     const s3 = rankedByPos[3].find((x) => x.digit === dStr)?.score || 0;
     const dw3 = dw3dItems[dNum];
     const isAnchor3D = anchor3DSet.has(dStr);
-    const recency3DBonus = dw3.gap === 0 ? 1.4 : dw3.gap === 1 ? 0.7 : dw3.gap >= 6 ? 1.1 : 0;
-    const totalScore =
-      dw3.dual3D * 2.1 +
-      dw3.pct15 * 0.65 +
-      (s1 + s2 + s3) * 0.4 +
-      recency3DBonus +
-      (isAnchor3D ? 4.5 : 0);
+    const totalScore = dw3.dual3D * 2.1 + dw3.pct15 * 0.65 + (s1 + s2 + s3) * 0.4 + (isAnchor3D ? 4.5 : 0);
     return {
       digit: dStr,
-      isAnchor3D,
-      dual3D: dw3.dual3D,
       totalScore
     };
-  }).sort((a, b) => b.totalScore - a.totalScore);
-
-  const coreDigits7Ranked: string[] = [];
-  for (const item of core3DRankedItems) {
-    if (!coreDigits7Ranked.includes(item.digit) && coreDigits7Ranked.length < 7) coreDigits7Ranked.push(item.digit);
-  }
-  const coreDigits7 = [...coreDigits7Ranked].sort((a, b) => Number(a) - Number(b));
-  const top3Digits = coreDigits7Ranked.slice(0, 3);
+  });
 
   // 2. 35 non-repeating 3-digit toad combinations C(7,3) = 35
   const toad35Sets: string[] = [];
@@ -2368,6 +2420,10 @@ export function generateConfidenceWeightedSniper4D(
   const wheeling3D: Wheeling3DBreakdown = {
     coreDigits7,
     coreDigits7Ranked,
+    hotDigits6,
+    coldReboundDigit,
+    coldReboundGapDraws,
+    hotDigits7Baseline,
     top3Digits,
     toad35Sets,
     straight210Sets,
@@ -2482,8 +2538,9 @@ export function evaluateMultiRegimeBacktest(
   let nearMissDraws = 0;
   let coldMissDraws = 0;
 
-  // Causal 200-draw metrics for 7-Digit 3D Wheeling Engine
+  // Causal 200-draw metrics for 7-Digit 3D Wheeling Engine (6 Hot + 1 Cold Rebound vs 7 Hot Baseline)
   let toad35HitCount = 0;
+  let hot7BaselineHitCount = 0;
   let double15HitCount = 0;
   let combined3DHitCount = 0;
   let full210HitCount = 0;
@@ -2524,14 +2581,23 @@ export function evaluateMultiRegimeBacktest(
       sourceTotalHits
     );
 
-    // Causal 7-Digit 3D Wheeling Evaluation against actual last-3 digits
+    // Causal 7-Digit 3D Wheeling Evaluation against actual last-3 digits (6 Hot + 1 Cold vs 7 Hot)
     const targetLast3 = targetDraw.number4D.slice(-3);
     const targetLast3Sorted = sortStr(targetLast3);
     const hitToad35 = wheeling3D.toad35Sets.includes(targetLast3Sorted);
+    const hot7SortedSet = new Set(wheeling3D.hotDigits7Baseline);
+    const targetDigitsArr = targetLast3Sorted.split('');
+    const isNonRepeating3D =
+      targetDigitsArr[0] !== targetDigitsArr[1] &&
+      targetDigitsArr[1] !== targetDigitsArr[2] &&
+      targetDigitsArr[0] !== targetDigitsArr[2];
+    const hitHot7Baseline =
+      isNonRepeating3D && targetDigitsArr.every((dg) => hot7SortedSet.has(dg));
     const hitDouble15 = wheeling3D.double15Sets.includes(targetLast3);
     const hitFull210 = wheeling3D.straight210Sets.includes(targetLast3);
     const hitSmartTrim60 = wheeling3D.smartTrim60Sets.includes(targetLast3);
     if (hitToad35) toad35HitCount++;
+    if (hitHot7Baseline) hot7BaselineHitCount++;
     if (hitDouble15) double15HitCount++;
     if (hitToad35 || hitDouble15) combined3DHitCount++;
     if (hitFull210) full210HitCount++;
@@ -2909,6 +2975,23 @@ export function evaluateMultiRegimeBacktest(
   const roiPercent = totalStakedBaht > 0 ? Math.round((netProfitBaht / totalStakedBaht) * 1000) / 10 : 0;
 
   const toad35WinRatePercent = Math.round((toad35HitCount / totalEval) * 1000) / 10;
+  const toad35TotalStakeBaht = 35 * auditChrono.length;
+  const toad35TotalPayoutBaht = toad35HitCount * 150;
+  const toad35NetProfitBaht = toad35TotalPayoutBaht - toad35TotalStakeBaht;
+  const toad35RoiPercent =
+    toad35TotalStakeBaht > 0
+      ? Math.round((toad35NetProfitBaht / toad35TotalStakeBaht) * 1000) / 10
+      : 0;
+
+  const hot7BaselineWinRatePercent = Math.round((hot7BaselineHitCount / totalEval) * 1000) / 10;
+  const hot7BaselineNetProfitBaht = hot7BaselineHitCount * 150 - toad35TotalStakeBaht;
+  const hot7BaselineRoiPercent =
+    toad35TotalStakeBaht > 0
+      ? Math.round((hot7BaselineNetProfitBaht / toad35TotalStakeBaht) * 1000) / 10
+      : 0;
+  const hotColdVsHot7DeltaPercent = Math.round((toad35WinRatePercent - hot7BaselineWinRatePercent) * 10) / 10;
+  const hotColdVsHot7RoiDeltaPercent = Math.round((toad35RoiPercent - hot7BaselineRoiPercent) * 10) / 10;
+
   const double15WinRatePercent = Math.round((double15HitCount / totalEval) * 1000) / 10;
   const combined3DWinRatePercent = Math.round((combined3DHitCount / totalEval) * 1000) / 10;
 
@@ -2956,7 +3039,17 @@ export function evaluateMultiRegimeBacktest(
     smartTrim60NetProfitBaht,
     smartTrim60RoiPercent,
     smartTrim60RoiDeltaPercent,
-    smartTrim60SavingsPerDrawBaht
+    smartTrim60SavingsPerDrawBaht,
+    toad35TotalStakeBaht,
+    toad35TotalPayoutBaht,
+    toad35NetProfitBaht,
+    toad35RoiPercent,
+    hot7BaselineHitCount,
+    hot7BaselineWinRatePercent,
+    hot7BaselineNetProfitBaht,
+    hot7BaselineRoiPercent,
+    hotColdVsHot7DeltaPercent,
+    hotColdVsHot7RoiDeltaPercent
   };
 
   return {
@@ -3040,7 +3133,17 @@ export function build4DPredictionSummary(
     smartTrim60NetProfitBaht: 0,
     smartTrim60RoiPercent: 0,
     smartTrim60RoiDeltaPercent: 0,
-    smartTrim60SavingsPerDrawBaht: 0
+    smartTrim60SavingsPerDrawBaht: 0,
+    toad35TotalStakeBaht: 0,
+    toad35TotalPayoutBaht: 0,
+    toad35NetProfitBaht: 0,
+    toad35RoiPercent: 0,
+    hot7BaselineHitCount: 0,
+    hot7BaselineWinRatePercent: 0,
+    hot7BaselineNetProfitBaht: 0,
+    hot7BaselineRoiPercent: 0,
+    hotColdVsHot7DeltaPercent: 0,
+    hotColdVsHot7RoiDeltaPercent: 0
   };
 
   return {

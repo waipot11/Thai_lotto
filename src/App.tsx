@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Header, AppTab } from './components/Header';
 import { DashboardView } from './components/DashboardView';
 import { DataInputView } from './components/DataInputView';
@@ -42,6 +42,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
   const [lotteryType, setLotteryType] = useState<Lottery4DType>('lao');
   const [isCardModalOpen, setIsCardModalOpen] = useState(false);
+  const [clockMinuteTick, setClockMinuteTick] = useState(0);
 
   const [drawsStore, setDrawsStore] = useState<Record<Lottery4DType, LotteryDraw4D[]>>(() => {
     const defaults = getAllDefault4DStore();
@@ -54,70 +55,96 @@ export default function App() {
     return defaults;
   });
 
-  // Non-destructive sync: never let cold-started server seed draws overwrite local imported draws
-  useEffect(() => {
-    let active = true;
-    fetch(`/api/4d/draws?lotteryType=${lotteryType}`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (!active || !data?.success || !Array.isArray(data.draws) || data.draws.length === 0) return;
-        const serverDraws: LotteryDraw4D[] = data.draws;
-
-        const localBackup = readLocalDrawsBackup();
-        const localDraws: LotteryDraw4D[] = Array.isArray(localBackup[lotteryType])
-          ? localBackup[lotteryType]!
-          : [];
-
-        const localRealDraws = localDraws.filter((d) => d.source !== 'database');
-        const serverRealKeys = new Set(
-          serverDraws
-            .filter((d) => d.source !== 'database')
-            .map((d) => `${d.dateIso}:${d.number4D}`)
-        );
-        const missingOnServer = localRealDraws.filter(
-          (d) => !serverRealKeys.has(`${d.dateIso}:${d.number4D}`)
-        );
-
-        const { updatedDraws: merged } = mergeAndSanitizeLotteryDraws(
-          serverDraws,
-          localRealDraws,
-          lotteryType,
-          'manual'
-        );
-
-        if (missingOnServer.length > 0) {
-          fetch('/api/4d/draws/import', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              lotteryType,
-              source: missingOnServer[0].source || 'manual',
-              items: missingOnServer
-            })
-          }).catch(() => {});
-        }
-
-        setDrawsStore((prev) => {
-          const next = { ...prev, [lotteryType]: merged };
-          writeLocalDrawsBackup(next);
-          return next;
-        });
-      })
-      .catch(() => {
-        // Fallback smoothly to initialized default + localStorage draws
+  // Live no-store revalidation from server (syncs newly auto-fetched /api/cron draws immediately without losing local data)
+  const syncLotteryFromServer = useCallback(async (targetType: Lottery4DType) => {
+    try {
+      const res = await fetch(`/api/4d/draws?lotteryType=${targetType}&_ts=${Date.now()}`, {
+        cache: 'no-store'
       });
+      const data = await res.json();
+      if (!data?.success || !Array.isArray(data.draws) || data.draws.length === 0) return;
+
+      const serverDraws: LotteryDraw4D[] = data.draws;
+      const localBackup = readLocalDrawsBackup();
+      const localDraws: LotteryDraw4D[] = Array.isArray(localBackup[targetType])
+        ? localBackup[targetType]!
+        : [];
+
+      const localRealDraws = localDraws.filter((d) => d.source !== 'database');
+      const serverRealKeys = new Set(
+        serverDraws
+          .filter((d) => d.source !== 'database')
+          .map((d) => `${d.dateIso}:${d.number4D}`)
+      );
+      const missingOnServer = localRealDraws.filter(
+        (d) => !serverRealKeys.has(`${d.dateIso}:${d.number4D}`)
+      );
+
+      const { updatedDraws: merged } = mergeAndSanitizeLotteryDraws(
+        serverDraws,
+        localRealDraws,
+        targetType,
+        'manual'
+      );
+
+      if (missingOnServer.length > 0) {
+        fetch('/api/4d/draws/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            lotteryType: targetType,
+            source: missingOnServer[0].source || 'manual',
+            items: missingOnServer
+          })
+        }).catch(() => {});
+      }
+
+      setDrawsStore((prev) => {
+        const next = { ...prev, [targetType]: merged };
+        writeLocalDrawsBackup(next);
+        return next;
+      });
+    } catch {
+      // Fallback smoothly to initialized default + localStorage draws
+    }
+  }, []);
+
+  useEffect(() => {
+    syncLotteryFromServer(lotteryType);
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState !== 'hidden') {
+        setClockMinuteTick((t) => t + 1);
+        syncLotteryFromServer(lotteryType);
+      }
+    };
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    const intervalId = window.setInterval(() => {
+      setClockMinuteTick((t) => t + 1);
+      if (document.visibilityState !== 'hidden') {
+        syncLotteryFromServer(lotteryType);
+      }
+    }, 60 * 1000);
 
     return () => {
-      active = false;
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.clearInterval(intervalId);
     };
-  }, [lotteryType]);
+  }, [lotteryType, syncLotteryFromServer]);
 
   const currentDraws = useMemo(
     () => drawsStore[lotteryType] || getDefault4DDraws(lotteryType),
     [drawsStore, lotteryType]
   );
 
-  const nextDraw = useMemo(() => getNextDrawInfo4D(lotteryType), [lotteryType]);
+  const nextDraw = useMemo(
+    () => getNextDrawInfo4D(lotteryType),
+    [lotteryType, clockMinuteTick]
+  );
 
   const prediction = useMemo<AIPrediction4DResult>(
     () => build4DPredictionSummary(currentDraws, lotteryType, nextDraw),

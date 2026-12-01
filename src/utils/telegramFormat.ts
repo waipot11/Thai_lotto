@@ -130,6 +130,10 @@ export function formatTelegramSectionHtml(
 
   const w3 = pred.wheeling3D;
   const w3Bt = pred.wheeling3DBacktest;
+  const hot6Text = w3?.hotDigits6?.length ? w3.hotDigits6.join(' - ') : '-';
+  const coldReboundText = w3?.coldReboundDigit
+    ? `${w3.coldReboundDigit} (ห่าง ${w3.coldReboundGapDraws} งวด)`
+    : '-';
   const core7Text = w3 ? w3.coreDigits7.join(' - ') : '-';
 
   const dw = pred.dualWindowMomentum;
@@ -160,7 +164,12 @@ export function formatTelegramSectionHtml(
   lines.push(
     `${trafficEmoji} สถานะสูตร: <b>${escapeTelegramHtml(trafficShort)}</b> · Backtest ${btWindow} งวด (4D: <b>${bt4DOrWinPct}%</b> | โต๊ด 35 ชุด: <b>${btToad35Pct}%</b>)`
   );
-  lines.push(`🔢 เลขเด่น 7 หลัก: <b>${escapeTelegramHtml(core7Text)}</b>`);
+  lines.push(
+    `🔢 เลขเด่น 7 หลัก (เรียง): <b>${escapeTelegramHtml(core7Text)}</b>`
+  );
+  lines.push(
+    `🔥 <b>6 เลขร้อน:</b> ${escapeTelegramHtml(hot6Text)} | ❄️ <b>1 เลขเย็นกันน็อก:</b> ${escapeTelegramHtml(coldReboundText)}`
+  );
   lines.push(`📍 เลขยืนพื้น (Anchor): <b>${escapeTelegramHtml(anchorText)}</b>`);
 
   // 2. โซนที่ 1 (หวยชุด 4 ตัวหัวกะทิ & กันทุน)

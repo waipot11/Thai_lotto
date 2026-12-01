@@ -19,6 +19,9 @@ export interface Lottery4DMeta {
   drawDaysOfWeek: number[]; // 0 = Sun, 1 = Mon, ... 6 = Sat (or empty for date-based like 1 & 16)
   drawTimeLabel: string;
   drawTimeMinutes: number; // Official draw time in Bangkok minutes from 00:00 (e.g. 10:30 = 630)
+  resultCompleteMinutes?: number; // When full prize announcement finishes (e.g. GSB 11:10 = 670)
+  autoFetchTimeLabel: string; // Scheduled Stage-1 auto-fetch time (Bangkok GMT+7)
+  autoFetchTimeMinutes: number; // Scheduled Stage-1 auto-fetch trigger in Bangkok minutes
   strictParsingRule: string;
   searchQueryHint: string;
   accentColor: 'emerald' | 'sky' | 'rose' | 'amber' | 'teal' | 'pink';
@@ -148,13 +151,17 @@ export interface HedgingBreakdown {
 }
 
 export interface Wheeling3DBreakdown {
-  coreDigits7: string[]; // 7 distinct core digits (70% board coverage) sorted ascending ('0'..'9')
-  coreDigits7Ranked: string[]; // 7 distinct core digits ranked by Dual-Window 60/40 score
-  top3Digits: string[]; // Top 3 ranked digits from coreDigits7Ranked
+  coreDigits7: string[]; // 7 distinct core digits (6 Hot + 1 Cold Rebound, 70% board coverage) sorted ascending ('0'..'9')
+  coreDigits7Ranked: string[]; // 7 distinct core digits ordered: [...hotDigits6, coldReboundDigit]
+  hotDigits6: string[]; // Top 6 highest-scoring digits from Dual-Window Momentum (60% 7-draw + 40% 200-draw)
+  coldReboundDigit: string; // Longest-absent digit in 3D last-3 positions over last 20 draws (not in hotDigits6)
+  coldReboundGapDraws: number; // Consecutive draws since coldReboundDigit appeared in 3D last-3 positions
+  hotDigits7Baseline: string[]; // Baseline Top 7 Dual-Window Hot digits (for A/B backtest comparison)
+  top3Digits: string[]; // Top 3 ranked hot digits from hotDigits6
   toad35Sets: string[]; // C(7,3) = 35 non-repeating sorted 3-digit toad sets
   straight210Sets: string[]; // P(7,3) = 210 non-repeating 3-digit straight permutations from coreDigits7
-  smartTrim60Sets: string[]; // 3-Layer Smart Trim Top 60 sets (Layer 1 dead/bottom-2 kill, Layer 2 Sum 10-19 & 2:1/1:2, Layer 3 Anchor bonus -> Top 60, min 55-60)
-  double15Sets: string[]; // 15 double sets (AAB, ABA, BAA from Top 3 digits in coreDigits7)
+  smartTrim60Sets: string[]; // Smart Trim Top 60 sets (only cutting extreme sums <6/>24 and triples)
+  double15Sets: string[]; // 15 double sets (AAB, ABA, BAA from Top 3 hot digits)
   deadDigitsByPos: {
     hundred: string[];
     ten: string[];
@@ -200,6 +207,17 @@ export interface Wheeling3DBacktestSummary {
   smartTrim60RoiPercent: number;
   smartTrim60RoiDeltaPercent: number; // smartTrim60RoiPercent - full210RoiPercent
   smartTrim60SavingsPerDrawBaht: number; // avg sets saved per draw vs 210 at 1 Baht/set
+  // Toad 35 (35 Baht stake / 150 Baht payout): 6 Hot + 1 Cold Rebound vs 7 Hot Baseline
+  toad35TotalStakeBaht: number;
+  toad35TotalPayoutBaht: number;
+  toad35NetProfitBaht: number;
+  toad35RoiPercent: number;
+  hot7BaselineHitCount: number;
+  hot7BaselineWinRatePercent: number;
+  hot7BaselineNetProfitBaht: number;
+  hot7BaselineRoiPercent: number;
+  hotColdVsHot7DeltaPercent: number; // toad35WinRatePercent - hot7BaselineWinRatePercent
+  hotColdVsHot7RoiDeltaPercent: number; // toad35RoiPercent - hot7BaselineRoiPercent
 }
 
 export type CircuitBreakerState = 'normal' | 'yellow_nearmiss' | 'red_pause';

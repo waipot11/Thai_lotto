@@ -945,43 +945,56 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       )}
 
-      {/* 7-Digit 3D Wheeling Engine Panel (วิน 7 หลักเป็น 3 ตัว & Smart Trim Top 60 + Backtest 200 งวด) */}
+      {/* 7-Digit 3D Wheeling Engine Panel (6 เลขร้อน + 1 เลขเย็นกันน็อก & Toad 35 + Smart Trim Top 60) */}
       {prediction.wheeling3D && (
         <div className="rounded-2xl bg-slate-900/75 border border-slate-800 p-5 sm:p-6 space-y-5">
-          {/* Header + Core 7 Digits */}
+          {/* Header + Core 7 Digits (6 Hot + 1 Cold Rebound) */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-800 pb-4">
             <div className="space-y-1.5">
               <div className="text-xs font-medium text-emerald-400">
-                7-Digit 3D Wheeling Engine · Dual-Window 60/40 Pure Math (70% Coverage)
+                7-Digit 3D Wheeling Engine · สูตร 6 เลขร้อน + 1 เลขเย็นกันน็อก (6 Hot + 1 Cold Rebound)
               </div>
               <h2 className="text-xl font-bold text-white">
                 วิน 7 หลักเป็น 3 ตัว — ชู 3 ตัวโต๊ด 35 ชุดเป็นตัวทำกำไรหลัก (พร้อมตรง Smart Trim Top 60 &amp; กันเบิ้ล 15)
               </h2>
               <p className="text-xs text-slate-400 font-mono tabular-nums">
-                ยกเลิกการตัดเลขดับประจำหลักแบบเด็ดขาด · โต๊ด 35 ชุดขอแค่มาครบ 3 ตัวในวง 7 หลักก็เข้าเป้าทันที | ส่วน 3 ตัวตรง Smart Trim จาก {prediction.wheeling3D.filterFunnel.totalPermutations} ชุด ตัดเฉพาะ Sum &lt; 6 หรือ &gt; 24 และเลขตอง เหลือ {prediction.wheeling3D.filterFunnel.afterLayer2SumParityCount} ชุด → คัด Dual-Window Top {prediction.wheeling3D.filterFunnel.selectedSmartTrimCount} ชุด
+                6 เลขร้อน Dual-Window (60/40) + 1 เลขเย็นกันน็อกที่ห่าง 3 ตัวท้ายนานสุดใน 20 งวด (ห่าง {prediction.wheeling3D.coldReboundGapDraws} งวด) | Smart Trim ตัดเฉพาะ Sum &lt; 6/&gt; 24 และเลขตอง เหลือ {prediction.wheeling3D.filterFunnel.afterLayer2SumParityCount} ชุด → Top {prediction.wheeling3D.filterFunnel.selectedSmartTrimCount} ชุด
               </p>
             </div>
 
-            <div className="space-y-1.5 shrink-0">
+            <div className="space-y-2 shrink-0">
               <div className="text-[11px] text-slate-400 lg:text-right">
-                เลขเด่น 7 หลัก (เรียงน้อย→มาก) · Top 3 เบิ้ล: <span className="font-mono font-bold text-amber-300">{prediction.wheeling3D.top3Digits.join(' ')}</span>
+                Top 3 เบิ้ล: <span className="font-mono font-bold text-amber-300">{prediction.wheeling3D.top3Digits.join(' ')}</span> · เลขเย็นกันน็อก: <span className="font-mono font-bold text-sky-300">{prediction.wheeling3D.coldReboundDigit} (ห่าง {prediction.wheeling3D.coldReboundGapDraws} งวด)</span>
               </div>
-              <div className="flex flex-wrap items-center gap-1.5 font-mono tabular-nums">
-                {prediction.wheeling3D.coreDigits7.map((d) => {
-                  const isTop3 = prediction.wheeling3D.top3Digits.includes(d);
-                  return (
-                    <span
-                      key={`core7-${d}`}
-                      className={`w-9 h-9 rounded-lg border flex items-center justify-center text-base font-extrabold ${
-                        isTop3
-                          ? 'bg-amber-500/15 border-amber-500/45 text-amber-300'
-                          : 'bg-slate-950 border-slate-700 text-white'
-                      }`}
-                    >
-                      {d}
-                    </span>
-                  );
-                })}
+              <div className="flex flex-wrap items-center lg:justify-end gap-2 font-mono tabular-nums">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-sans font-semibold text-amber-300/90 mr-0.5">6 เลขร้อน</span>
+                  {(prediction.wheeling3D.hotDigits6?.length ? prediction.wheeling3D.hotDigits6 : prediction.wheeling3D.coreDigits7.slice(0, 6)).map((d) => {
+                    const isTop3 = prediction.wheeling3D.top3Digits.includes(d);
+                    return (
+                      <span
+                        key={`hot6-${d}`}
+                        className={`w-9 h-9 rounded-lg border flex items-center justify-center text-base font-extrabold ${
+                          isTop3
+                            ? 'bg-amber-500/15 border-amber-500/45 text-amber-300'
+                            : 'bg-slate-950 border-slate-700 text-white'
+                        }`}
+                      >
+                        {d}
+                      </span>
+                    );
+                  })}
+                </div>
+                <span className="text-slate-600 text-xs font-bold">+</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-sans font-semibold text-sky-300">1 กันน็อก</span>
+                  <span
+                    title={`เลขเย็นกันน็อก (ห่างรางวัล 3 ตัวท้าย ${prediction.wheeling3D.coldReboundGapDraws} งวด)`}
+                    className="w-9 h-9 rounded-lg border bg-sky-500/15 border-sky-400/60 text-sky-300 flex items-center justify-center text-base font-extrabold"
+                  >
+                    {prediction.wheeling3D.coldReboundDigit}
+                  </span>
+                </div>
               </div>
             </div>
           </div>
@@ -991,26 +1004,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 lg:divide-x divide-slate-800 border-b border-slate-800 pb-5 tabular-nums">
               <div className="space-y-1">
                 <div className="text-xs text-slate-400">
-                  3 ตัวโต๊ด 35 ชุด ({prediction.wheeling3DBacktest.totalEvaluated} งวด)
+                  โต๊ด 35 ชุด · 6 ร้อน+1 เย็น ({prediction.wheeling3DBacktest.totalEvaluated} งวด)
                 </div>
                 <div className="text-2xl font-mono font-extrabold text-emerald-400">
                   {prediction.wheeling3DBacktest.toad35WinRatePercent}%
                 </div>
-                <div className="text-[11px] text-slate-400 font-mono">
-                  เข้าเป้า {prediction.wheeling3DBacktest.toad35HitCount}/{prediction.wheeling3DBacktest.totalEvaluated} งวด
+                <div className="text-[11px] text-slate-300 font-mono">
+                  เข้า {prediction.wheeling3DBacktest.toad35HitCount}/{prediction.wheeling3DBacktest.totalEvaluated} · ทุน 35฿/จ่าย 150฿ สุทธิ{' '}
+                  <span className={prediction.wheeling3DBacktest.toad35NetProfitBaht >= 0 ? 'text-emerald-300' : 'text-rose-300'}>
+                    {prediction.wheeling3DBacktest.toad35NetProfitBaht >= 0 ? '+' : ''}
+                    {prediction.wheeling3DBacktest.toad35NetProfitBaht.toLocaleString()} บ.
+                  </span>{' '}
+                  (ROI {prediction.wheeling3DBacktest.toad35RoiPercent >= 0 ? '+' : ''}{prediction.wheeling3DBacktest.toad35RoiPercent}%)
                 </div>
               </div>
 
               <div className="space-y-1 lg:pl-5">
                 <div className="text-xs text-slate-400">
-                  เทียบหวยชุด 4 ตัว ({prediction.wheeling3DBacktest.totalEvaluated} งวด)
+                  เทียบสูตรเดิม 7 เลขร้อนล้วน ({prediction.wheeling3DBacktest.totalEvaluated} งวด)
                 </div>
                 <div className="text-2xl font-mono font-extrabold text-sky-300">
-                  {prediction.wheeling3DBacktest.sniper4DWinRatePercent}%
+                  {prediction.wheeling3DBacktest.hot7BaselineWinRatePercent}%
                 </div>
                 <div className="text-[11px] text-amber-300 font-mono">
-                  โต๊ด 35 ชุดต่าง {prediction.wheeling3DBacktest.advantageDeltaPercent >= 0 ? '+' : ''}
-                  {prediction.wheeling3DBacktest.advantageDeltaPercent}%
+                  เข้า {prediction.wheeling3DBacktest.hot7BaselineHitCount} งวด (สุทธิ {prediction.wheeling3DBacktest.hot7BaselineNetProfitBaht >= 0 ? '+' : ''}{prediction.wheeling3DBacktest.hot7BaselineNetProfitBaht.toLocaleString()} บ.) · ต่าง {prediction.wheeling3DBacktest.hotColdVsHot7DeltaPercent >= 0 ? '+' : ''}{prediction.wheeling3DBacktest.hotColdVsHot7DeltaPercent}%
                 </div>
               </div>
 
@@ -1034,7 +1051,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   {prediction.wheeling3DBacktest.combined3DWinRatePercent}%
                 </div>
                 <div className="text-[11px] text-slate-400 font-mono">
-                  รวม {prediction.wheeling3DBacktest.combined3DHitCount} งวด (เบิ้ล {prediction.wheeling3DBacktest.double15HitCount})
+                  รวม {prediction.wheeling3DBacktest.combined3DHitCount} งวด (เทียบ 4D {prediction.wheeling3DBacktest.sniper4DWinRatePercent}%)
                 </div>
               </div>
             </div>

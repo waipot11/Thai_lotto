@@ -305,20 +305,73 @@ export const BacktestingView: React.FC<BacktestingViewProps> = ({
         </div>
       </div>
 
-      {/* 7-Digit 3D Wheeling ROI Comparison (210 Sets vs Smart Trim Top 60) */}
+      {/* 7-Digit 3D Wheeling ROI Comparison (6 Hot + 1 Cold Rebound vs 7 Hot & 210 vs Smart Trim Top 60) */}
       {report.wheeling3DBacktest && (
-        <div className="rounded-2xl bg-slate-900/75 border border-slate-800 p-5 space-y-4">
+        <div className="rounded-2xl bg-slate-900/75 border border-slate-800 p-5 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
             <div>
               <div className="text-xs font-medium text-amber-400">
-                7-Digit 3D Wheeling Backtest ({report.wheeling3DBacktest.totalEvaluated} งวด · ทุน 1 บ./ชุด · จ่าย 1,000 บ.)
+                7-Digit 3D Wheeling Backtest ({report.wheeling3DBacktest.totalEvaluated} งวด · สูตร 6 เลขร้อน + 1 เลขเย็นกันน็อก)
               </div>
               <h3 className="text-base font-bold text-white">
-                เปรียบเทียบกำไร-ขาดทุนสุทธิ (ROI): วินเต็ม 210 ชุด vs คัดพิเศษ Smart Trim 60 ชุด
+                เปรียบเทียบผลตอบแทน: โต๊ด 35 ชุด (ทุน 35 บ. → จ่าย 150 บ.) &amp; 3 ตัวตรง 210 vs Smart Trim 60
               </h3>
             </div>
             <div className="text-xs font-mono tabular-nums text-emerald-300">
-              ตัวทำกำไรหลัก · โต๊ด 35 ชุดเข้า {report.wheeling3DBacktest.toad35HitCount}/{report.wheeling3DBacktest.totalEvaluated} งวด ({report.wheeling3DBacktest.toad35WinRatePercent}%) · กันเบิ้ล 15 เข้า {report.wheeling3DBacktest.double15HitCount} งวด
+              รวมโต๊ด 35 + กันเบิ้ล 15 เข้า {report.wheeling3DBacktest.combined3DHitCount}/{report.wheeling3DBacktest.totalEvaluated} งวด ({report.wheeling3DBacktest.combined3DWinRatePercent}%)
+            </div>
+          </div>
+
+          {/* Toad 35 (35 Baht -> 150 Baht): 6 Hot + 1 Cold Rebound vs 7 Hot Baseline */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 rounded-xl bg-slate-950/70 border border-slate-800 p-4 tabular-nums">
+            <div className="space-y-1">
+              <div className="text-xs text-emerald-400 font-semibold">
+                สูตรใหม่: 6 เลขร้อน + 1 เลขเย็นกันน็อก (โต๊ด 35 ชุด)
+              </div>
+              <div className="flex items-baseline gap-2.5">
+                <span className="text-2xl font-mono font-extrabold text-emerald-300">
+                  {report.wheeling3DBacktest.toad35WinRatePercent}%
+                </span>
+                <span className={`text-sm font-mono font-bold ${report.wheeling3DBacktest.toad35NetProfitBaht >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                  {report.wheeling3DBacktest.toad35NetProfitBaht >= 0 ? '+' : ''}
+                  {report.wheeling3DBacktest.toad35NetProfitBaht.toLocaleString()} บ. (ROI {report.wheeling3DBacktest.toad35RoiPercent >= 0 ? '+' : ''}{report.wheeling3DBacktest.toad35RoiPercent}%)
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-400 font-mono">
+                เข้า {report.wheeling3DBacktest.toad35HitCount}/{report.wheeling3DBacktest.totalEvaluated} งวด · ทุนรวม {report.wheeling3DBacktest.toad35TotalStakeBaht.toLocaleString()} บ. → รับ {report.wheeling3DBacktest.toad35TotalPayoutBaht.toLocaleString()} บ.
+              </div>
+            </div>
+
+            <div className="space-y-1 md:border-l md:border-slate-800 md:pl-4">
+              <div className="text-xs text-slate-400 font-semibold">
+                สูตรเดิม: 7 เลขร้อนทั้งหมด (Top 7 Dual-Window)
+              </div>
+              <div className="flex items-baseline gap-2.5">
+                <span className="text-2xl font-mono font-extrabold text-sky-300">
+                  {report.wheeling3DBacktest.hot7BaselineWinRatePercent}%
+                </span>
+                <span className={`text-sm font-mono font-bold ${report.wheeling3DBacktest.hot7BaselineNetProfitBaht >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                  {report.wheeling3DBacktest.hot7BaselineNetProfitBaht >= 0 ? '+' : ''}
+                  {report.wheeling3DBacktest.hot7BaselineNetProfitBaht.toLocaleString()} บ. (ROI {report.wheeling3DBacktest.hot7BaselineRoiPercent >= 0 ? '+' : ''}{report.wheeling3DBacktest.hot7BaselineRoiPercent}%)
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-400 font-mono">
+                เข้า {report.wheeling3DBacktest.hot7BaselineHitCount}/{report.wheeling3DBacktest.totalEvaluated} งวด · ทุน 35 บ./งวด · จ่าย 150 บ.
+              </div>
+            </div>
+
+            <div className="space-y-1 md:border-l md:border-slate-800 md:pl-4">
+              <div className="text-xs text-amber-300 font-semibold">
+                ส่วนต่าง (6 ร้อน + 1 เย็น เทียบ 7 ร้อน)
+              </div>
+              <div className="text-2xl font-mono font-extrabold text-white">
+                {report.wheeling3DBacktest.hotColdVsHot7DeltaPercent >= 0 ? '+' : ''}
+                {report.wheeling3DBacktest.hotColdVsHot7DeltaPercent}% Win
+              </div>
+              <div className="text-[11px] font-mono text-amber-300">
+                ROI ต่าง {report.wheeling3DBacktest.hotColdVsHot7RoiDeltaPercent >= 0 ? '+' : ''}
+                {report.wheeling3DBacktest.hotColdVsHot7RoiDeltaPercent}% ({report.wheeling3DBacktest.toad35HitCount - report.wheeling3DBacktest.hot7BaselineHitCount >= 0 ? '+' : ''}{report.wheeling3DBacktest.toad35HitCount - report.wheeling3DBacktest.hot7BaselineHitCount} งวด)
+              </div>
             </div>
           </div>
 

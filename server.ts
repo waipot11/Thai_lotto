@@ -248,13 +248,20 @@ async function loadCloudPersistenceStores(): Promise<void> {
 }
 
 let storeHydratedPromise: Promise<void> | null = null;
+let lastCloudHydratedMs = 0;
+let lastStoreUpdatedAtIso = new Date().toISOString();
 
-async function ensureStoreHydrated(): Promise<void> {
+async function ensureStoreHydrated(forceRefresh = false): Promise<void> {
   if (!getSupabaseConfig() && !getKvConfig()) return;
-  if (!storeHydratedPromise) {
-    storeHydratedPromise = loadCloudPersistenceStores().catch(() => {
-      storeHydratedPromise = null;
-    });
+  const isStale = Date.now() - lastCloudHydratedMs > 20000;
+  if (forceRefresh || isStale || !storeHydratedPromise) {
+    storeHydratedPromise = loadCloudPersistenceStores()
+      .then(() => {
+        lastCloudHydratedMs = Date.now();
+      })
+      .catch(() => {
+        storeHydratedPromise = null;
+      });
   }
   await storeHydratedPromise;
 }
@@ -337,6 +344,7 @@ async function savePersistedStore(): Promise<void> {
     console.warn('[Store] Failed to persist local 4D store:', err?.message);
   }
 
+  lastStoreUpdatedAtIso = new Date().toISOString();
   await Promise.all([saveSupabaseStore(payloadObj), saveRemoteKvStore(payloadStr)]);
 }
 
@@ -395,9 +403,12 @@ function requireCronSecret(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
-app.use('/api', async (req: Request, _res: Response, next: NextFunction) => {
+app.use('/api', async (req: Request, res: Response, next: NextFunction) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
   if (req.path !== '/health') {
-    await ensureStoreHydrated();
+    await ensureStoreHydrated(req.path === '/4d/draws' || req.path === '/cron');
   }
   next();
 });
@@ -471,6 +482,7 @@ app.get('/api/4d/draws', (req: Request, res: Response) => {
   res.json({
     success: true,
     lotteryType,
+    updatedAt: lastStoreUpdatedAtIso,
     draws
   });
 });
@@ -539,10 +551,16 @@ app.post('/api/4d/extract/auto-fetch', async (req: Request, res: Response) => {
     const count = Math.min(50, Math.max(5, Number(req.body?.count) || 20));
     const meta = LOTTERY_4D_META_MAP[lotteryType];
 
+    const gsbExtraRule =
+      lotteryType === 'gsb'
+        ? '\n- คำสั่งเฉพาะสลากออมสิน: ให้ใช้คำค้นหา "ผลสลากออมสินพิเศษ" (ออกเวลา 10:30 น. ประกาศผลครบ 11:10 น.) เท่านั้น ห้ามดึงผลสลากกินแบ่งรัฐบาลไทยภาคบ่าย (16:00 น.) มาปนเด็ดขาด!'
+        : '';
+
     const prompt = `ค้นหาผลรางวัลงวดย้อนหลังจริงของ "${meta.name}" (${meta.countryName}) จำนวน ${count} งวดล่าสุด เรียงลำดับจากงวดล่าสุดไปเก่าสุด
+คำค้นแนะนำ: ${meta.searchQueryHint}
 
 กฎ Strict 4D Parsing Validation (ห้ามผิดพลาดเด็ดขาด):
-- ${meta.strictParsingRule}
+- ${meta.strictParsingRule}${gsbExtraRule}
 - ห้ามดึงเลข 4 ตัวหน้า, ห้ามดึงเลข 3 ตัวหน้า/ท้าย, และห้ามดึงรางวัลข้างเคียง
 - ตัวเลข 4 หลัก (number4D) ต้องเป็นตัวเลข 0000-9999 จำนวน 4 ตัวตรงเป๊ะเท่านั้น
 
@@ -550,7 +568,7 @@ app.post('/api/4d/extract/auto-fetch', async (req: Request, res: Response) => {
 {
   "drawDate": "วันที่งวด เช่น 25 พฤศจิกายน 2569",
   "dateIso": "YYYY-MM-DD (ค.ศ.)",
-  "rawPrize": "เลขรางวัลหลักเต็ม (เช่น 6 หลักสำหรับไทย หรือ 5 หลักสำหรับฮานอย)",
+  "rawPrize": "เลขรางวัลหลักเต็ม (เช่น 6 หลักสำหรับไทย หรือ 7 หลักสำหรับออมสิน/ธ.ก.ส.)",
   "number4D": "เลขท้าย 4 ตัวของรางวัลหลักเท่านั้น เช่น 5654"
 }`;
 
@@ -631,9 +649,15 @@ async function verifyLatestDrawForLottery(lotteryType: Lottery4DType) {
 
   const meta = LOTTERY_4D_META_MAP[lotteryType];
 
+  const gsbVerifyGuard =
+    lotteryType === 'gsb'
+      ? '\n- คำสั่งบังคับสำหรับสลากออมสิน: ค้นหาเฉพาะ "ผลสลากออมสินพิเศษ" ที่ออกเวลา 10:30 น. (ประกาศผลครบ 11:10 น.) เท่านั้น ห้ามดึงผลหวยรัฐบาลไทยรอบบ่าย 16:00 น. มาใส่แทนเด็ดขาด หากผลสลากออมสินพิเศษยังไม่ประกาศ ให้ส่ง []'
+      : '';
+
   const prompt = `ค้นหาผลรางวัล "งวดล่าสุดที่ออกแล้ว" ของ "${meta.name}" (${meta.countryName}) จำนวน 3 งวดล่าสุด เรียงจากงวดล่าสุดไปเก่าสุด
+คำค้นแนะนำ: ${meta.searchQueryHint}
 กฎ Strict 4D Parsing Validation:
-- ${meta.strictParsingRule}
+- ${meta.strictParsingRule}${gsbVerifyGuard}
 - ส่งกลับเป็น JSON Array ที่มี object รูปแบบ: {"drawDate": "วันที่งวด", "dateIso": "YYYY-MM-DD", "rawPrize": "เลขรางวัลหลักเต็ม", "number4D": "เลข 4 ตัวท้ายตรงเป๊ะ (0000-9999)"} เท่านั้น`;
 
   const response = await ai.models.generateContent({
@@ -1417,7 +1441,8 @@ async function runUnifiedCronTick(): Promise<{
   const nextLao = getNextDrawInfo4D('lao', now);
   const scheduleMode = telegramConfig.scheduleMode || 'per_lottery_offset';
 
-  // Stage 1: Post-draw Auto-Fetch (15+ minutes after draw time on today's draw date in Asia/Bangkok)
+  // Stage 1: Post-draw Auto-Fetch (scheduled Bangkok GMT+7 post-completion:
+  // BAAC 10:50 · GSB 11:20 · Thai 16:15 · Vietnam/Malay 18:45 · Lao 20:45)
   const autoFetchedLotteries: Lottery4DType[] = [];
   const autoFetchErrors: Partial<Record<Lottery4DType, string>> = {};
 
@@ -1429,10 +1454,11 @@ async function runUnifiedCronTick(): Promise<{
     for (const meta of LOTTERY_4D_LIST) {
       const todayDrawInfo = getNextDrawInfo4D(meta.id, midnightBangkok);
       const isDrawDayToday = todayDrawInfo.drawDateIso === bangkok.dateIso;
-      const isAfterDrawPlus15 = bangkok.minutesOfDay >= meta.drawTimeMinutes + 15;
+      const triggerMinutes = meta.autoFetchTimeMinutes ?? meta.drawTimeMinutes + 15;
+      const isPastAutoFetchWindow = bangkok.minutesOfDay >= triggerMinutes;
       const alreadyFetchedToday = autoFetchedMap[meta.id] === bangkok.dateIso;
 
-      if (isDrawDayToday && isAfterDrawPlus15 && !alreadyFetchedToday) {
+      if (isDrawDayToday && isPastAutoFetchWindow && !alreadyFetchedToday) {
         try {
           await verifyLatestDrawForLottery(meta.id);
           autoFetchedMap[meta.id] = bangkok.dateIso;
