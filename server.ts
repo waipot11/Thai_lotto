@@ -1536,7 +1536,7 @@ async function runUnifiedCronTick(): Promise<{
     readyToSend = readyToSend.filter(({ info, meta }) => {
       const alertMin = Math.max(0, meta.drawTimeMinutes - leadMinutes);
       if (info.daysUntilDraw === 0) {
-        return currentMinutes >= alertMin && currentMinutes <= meta.drawTimeMinutes + 20;
+        return currentMinutes >= alertMin && currentMinutes < meta.drawTimeMinutes;
       }
       return currentMinutes >= alertMin;
     });
