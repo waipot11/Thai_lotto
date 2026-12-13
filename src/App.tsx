@@ -109,6 +109,20 @@ export default function App() {
     }
   }, []);
 
+  const syncAllLotteriesFromServer = useCallback(async () => {
+    await Promise.allSettled(ALL_LOTTERY_KEYS.map((t) => syncLotteryFromServer(t)));
+  }, [syncLotteryFromServer]);
+
+  useEffect(() => {
+    syncAllLotteriesFromServer();
+  }, [syncAllLotteriesFromServer]);
+
+  useEffect(() => {
+    if (activeTab === 'telegram') {
+      syncAllLotteriesFromServer();
+    }
+  }, [activeTab, syncAllLotteriesFromServer]);
+
   useEffect(() => {
     syncLotteryFromServer(lotteryType);
 

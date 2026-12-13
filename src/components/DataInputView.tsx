@@ -200,7 +200,7 @@ export const DataInputView: React.FC<DataInputViewProps> = ({
   // Confirm & import candidates (shared between Mode 1 Visual 10-Draw Audit and Mode 3 Image Preview)
   const confirmImportCandidates = async (
     candidates: ExtractedDrawCandidate[],
-    source: 'gemini-search' | 'image-ocr'
+    source: 'auto-feed' | 'gemini-search' | 'image-ocr'
   ) => {
     const selected = candidates.filter((c) => c.selected && /^\d{4}$/.test(c.number4D));
     if (selected.length === 0) return;
@@ -223,7 +223,7 @@ export const DataInputView: React.FC<DataInputViewProps> = ({
       if (Array.isArray(data.draws)) {
         onDrawsUpdated(data.draws);
       }
-      if (source === 'gemini-search') {
+      if (source === 'auto-feed' || source === 'gemini-search') {
         setAutoSuccessMsg(
           `ยืนยันนำเข้า ${selected.length} งวด (เพิ่มใหม่ ${data.addedCount} งวด) และอัปเดตกราฟสถิติ + Backtest 200 งวดเรียบร้อยแล้ว`
         );
@@ -233,7 +233,7 @@ export const DataInputView: React.FC<DataInputViewProps> = ({
         );
       }
     } catch (err: any) {
-      if (source === 'gemini-search') setAutoError(err?.message);
+      if (source === 'auto-feed' || source === 'gemini-search') setAutoError(err?.message);
       else setOcrError(err?.message);
     } finally {
       setIsImporting(false);
@@ -402,7 +402,7 @@ export const DataInputView: React.FC<DataInputViewProps> = ({
             }`}
           >
             <Globe className="w-4 h-4 shrink-0" />
-            <span>1. ดึงข้อมูลอัตโนมัติ (Google Search)</span>
+            <span>1. ดึงผลตรงจากเว็บทางการ / AI</span>
           </button>
 
           <button
@@ -472,7 +472,7 @@ export const DataInputView: React.FC<DataInputViewProps> = ({
                 {isFetchingAuto ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>กำลังค้นหาผ่าน Google Search...</span>
+                    <span>กำลังดึงผลจริงล่าสุด...</span>
                   </>
                 ) : (
                   <>
@@ -513,7 +513,7 @@ export const DataInputView: React.FC<DataInputViewProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => confirmImportCandidates(autoCandidates, 'gemini-search')}
+                  onClick={() => confirmImportCandidates(autoCandidates, 'auto-feed')}
                   disabled={isImporting || autoCandidates.filter((c) => c.selected).length === 0}
                   className="px-4 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs sm:text-sm flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
                 >
@@ -590,7 +590,7 @@ export const DataInputView: React.FC<DataInputViewProps> = ({
               {groundingSources.length > 0 && (
                 <div className="pt-2 space-y-1.5">
                   <div className="text-xs font-medium text-slate-400">
-                    แหล่งอ้างอิงจาก Google Search Grounding:
+                    แหล่งข้อมูลอ้างอิงที่ตรวจสอบแล้ว:
                   </div>
                   <div className="flex flex-wrap gap-3 text-xs">
                     {groundingSources.map((src, idx) => (

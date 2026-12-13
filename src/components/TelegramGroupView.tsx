@@ -1018,6 +1018,57 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
               </div>
             </div>
 
+            {/* 6-Lottery Auto-Feed Freshness Status Box */}
+            {envStatus?.latestDrawsByLottery && (
+              <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 text-xs space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-emerald-300 flex items-center gap-1.5">
+                    <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                    <span>สถานะผลรางวัลอ้างอิงล่าสุดในเซิร์ฟเวอร์ (ทั้ง 6 สลาก)</span>
+                  </span>
+                  <span className="text-[11px] text-slate-400">
+                    ซิงค์ผลตรงจากแหล่งทางการอัตโนมัติ
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 tabular-nums">
+                  {LOTTERY_4D_LIST.map((lot) => {
+                    const info = envStatus.latestDrawsByLottery?.[lot.id];
+                    const errMsg = config.lastAutoFetchErrorByLottery?.[lot.id];
+                    return (
+                      <div
+                        key={lot.id}
+                        className={`rounded-lg border px-3 py-2 flex items-center justify-between gap-2 ${
+                          info?.isStale
+                            ? 'bg-amber-950/25 border-amber-500/40'
+                            : 'bg-slate-900/80 border-slate-800'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-white truncate">{lot.shortName}</div>
+                          <div className="text-[11px] text-slate-400 truncate">
+                            {info?.drawDate || '-'}
+                            {errMsg ? ` · ${errMsg}` : ''}
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="font-mono font-bold text-amber-300">
+                            {info?.number4D || '----'}
+                          </div>
+                          <div
+                            className={`text-[10px] font-semibold ${
+                              info?.isStale ? 'text-amber-300' : 'text-emerald-400'
+                            }`}
+                          >
+                            {info?.isStale ? `ค้างงวด (${info.expectedCompletedDateIso})` : 'อัปเดตล่าสุด'}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* AI Studio Secrets Status Box for Telegram */}
             <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 text-xs space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1049,6 +1100,12 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
                     active: Boolean(envStatus?.hasChatId),
                     preview: envStatus?.chatIdPreview,
                     desc: 'Group Chat ID (เช่น -1001234567890) หรือ @channelusername'
+                  },
+                  {
+                    keyName: 'GEMINI_API_KEY',
+                    active: Boolean(envStatus?.hasGeminiKey),
+                    preview: envStatus?.hasGeminiKey ? 'พร้อมใช้ (สำรอง + OCR)' : undefined,
+                    desc: 'Optional — ระบบดึงผลตรงจากแหล่งทางการอัตโนมัติแล้ว (ใช้เฉพาะ OCR รูปภาพ/วางข้อความ/ค้นหาสำรอง)'
                   },
                   {
                     keyName: 'SUPABASE_URL',

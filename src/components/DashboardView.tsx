@@ -234,6 +234,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <span>งวด {nextDraw.drawDateStr} ({nextDraw.dayOfWeek})</span>
               <span aria-hidden="true">·</span>
               <span className="tabular-nums">ฐานข้อมูล {totalDrawsInDb} งวด</span>
+              {prediction.latestDrawDateStr && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span
+                    className={`font-medium tabular-nums ${
+                      prediction.isDataStale ? 'text-amber-300' : 'text-emerald-300'
+                    }`}
+                  >
+                    ผลล่าสุด: {prediction.latestDrawDateStr} ({prediction.latestDrawNumber4D || '----'})
+                  </span>
+                </>
+              )}
               <span aria-hidden="true">·</span>
               <span className="text-sky-300 font-medium tabular-nums">
                 ชนเลขครบ {prediction.totalSourcesAnalyzed} แหล่งข้อมูล
@@ -261,7 +273,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               ) : (
                 <RefreshCw className="w-4 h-4" />
               )}
-              <span>{isVerifyingLatest ? 'กำลังตรวจผล...' : 'ตรวจผลล่าสุด AI'}</span>
+              <span>{isVerifyingLatest ? 'กำลังซิงค์ผล...' : 'ดึงผลจริงล่าสุด & ตรวจเป้า'}</span>
             </button>
             <button
               type="button"
@@ -281,6 +293,33 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </button>
           </div>
         </div>
+
+        {prediction.isDataStale && (
+          <div className="rounded-xl border border-amber-500/45 bg-amber-950/35 px-4 py-3 text-xs text-amber-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start sm:items-center gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5 sm:mt-0" />
+              <span>
+                <strong>แจ้งเตือนข้อมูลผลรางวัลยังไม่อัปเดต:</strong> ฐานข้อมูลจริงล่าสุดอยู่ที่{' '}
+                <span className="font-semibold text-white">
+                  {prediction.latestDrawDateStr || '-'} ({prediction.latestDrawNumber4D || '----'})
+                </span>{' '}
+                — ขาดผลงวดที่ออกแล้ว{' '}
+                <span className="font-semibold text-amber-300">
+                  {prediction.expectedCompletedDateStr || '-'}
+                </span>{' '}
+                (กรุณากดซิงค์ผลล่าสุดเพื่อไม่ให้สูตรคำนวณเลขซ้ำงวดเดิม)
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleVerifyLatestDraw}
+              disabled={isVerifyingLatest}
+              className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+            >
+              {isVerifyingLatest ? 'กำลังซิงค์...' : 'ซิงค์ผลล่าสุดทันที'}
+            </button>
+          </div>
+        )}
 
         {verifyNotice && (
           <div

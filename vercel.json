@@ -5,7 +5,8 @@
   "outputDirectory": "dist",
   "functions": {
     "api/index.mjs": {
-      "includeFiles": "dist-server/**"
+      "includeFiles": "dist-server/**",
+      "maxDuration": 60
     }
   },
   "rewrites": [
@@ -37,6 +38,10 @@
     },
     {
       "path": "/api/cron",
+      "schedule": "45 4 1,16 * *"
+    },
+    {
+      "path": "/api/cron",
       "schedule": "30 7 1,16 * *"
     },
     {
@@ -46,6 +51,10 @@
     {
       "path": "/api/cron",
       "schedule": "15 9 1,16 * *"
+    },
+    {
+      "path": "/api/cron",
+      "schedule": "30 9 1,16 * *"
     },
     {
       "path": "/api/cron",
@@ -61,7 +70,7 @@
     },
     {
       "path": "/api/cron",
-      "schedule": "0 12 * * 1-5"
+      "schedule": "15 12 * * *"
     },
     {
       "path": "/api/cron",
@@ -70,6 +79,10 @@
     {
       "path": "/api/cron",
       "schedule": "45 13 * * 1-5"
+    },
+    {
+      "path": "/api/cron",
+      "schedule": "15 14 * * 1-5"
     }
   ]
 }

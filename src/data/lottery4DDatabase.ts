@@ -552,9 +552,13 @@ export function parseThaiOrIsoDate(
     if (!resolvedIso) {
       const thaiMonth = THAI_MONTH_TOKEN_MAP.find((m) => cleanRawDate.includes(m.token));
       if (thaiMonth) {
-        const nums = cleanRawDate.match(/\d{1,4}/g) || [];
-        const dayNum = Number(nums[0]);
-        const yearNum = nums.length >= 2 ? Number(nums[nums.length - 1]) : toBangkokDateParts().year;
+        const idxMonth = cleanRawDate.indexOf(thaiMonth.token);
+        const beforePart = cleanRawDate.slice(Math.max(0, idxMonth - 12), idxMonth);
+        const afterPart = cleanRawDate.slice(idxMonth + thaiMonth.token.length, idxMonth + thaiMonth.token.length + 12);
+        const beforeNums = beforePart.match(/\d{1,2}/g) || [];
+        const afterNums = afterPart.match(/\d{2,4}/g) || [];
+        const dayNum = Number(beforeNums[beforeNums.length - 1] || 0);
+        const yearNum = afterNums.length > 0 ? Number(afterNums[0]) : toBangkokDateParts().year;
         if (dayNum >= 1 && dayNum <= 31) {
           resolvedIso = buildValidIso(yearNum, thaiMonth.month, dayNum);
         }
@@ -577,11 +581,9 @@ export function parseThaiOrIsoDate(
   const dayOfWeek = !Number.isNaN(parsed.getTime())
     ? THAI_DAY_NAMES[parsed.getUTCDay()]
     : 'วันพุธ';
-  const drawDate =
-    cleanRawDate ||
-    (!Number.isNaN(parsed.getTime())
-      ? `${parsed.getUTCDate()} ${THAI_MONTH_NAMES[parsed.getUTCMonth()]} ${parsed.getUTCFullYear() + 543}`
-      : dateIso);
+  const drawDate = !Number.isNaN(parsed.getTime())
+    ? `${parsed.getUTCDate()} ${THAI_MONTH_NAMES[parsed.getUTCMonth()]} ${parsed.getUTCFullYear() + 543}`
+    : cleanRawDate || dateIso;
 
   return { dateIso, drawDate, dayOfWeek };
 }
@@ -728,6 +730,83 @@ export function getNextDrawInfo4D(lotteryType: Lottery4DType, referenceDate = ne
     autoPostDateStr: formatThaiDateLabel(autoPostDate),
     daysUntilAutoPost,
     isAutoPostDue: daysUntilAutoPost <= 0
+  };
+}
+
+export function getLatestCompletedDrawInfo4D(
+  lotteryType: Lottery4DType,
+  referenceDate = new Date()
+): { drawDateIso: string; drawDateStr: string; dayOfWeek: string } {
+  const meta = LOTTERY_4D_META_MAP[lotteryType];
+  const bp = toBangkokDateParts(referenceDate);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const todayBangkok = new Date(bp.year, bp.month, bp.day);
+  const readyMinutes =
+    meta.autoFetchTimeMinutes ??
+    (meta.resultCompleteMinutes !== undefined ? meta.resultCompleteMinutes + 10 : meta.drawTimeMinutes + 15);
+  const isTodayCompleted = bp.minutesOfDay >= readyMinutes;
+
+  const allowed =
+    meta.drawDaysOfWeek.length > 0 ? new Set(meta.drawDaysOfWeek) : null;
+
+  let completedDate = todayBangkok;
+  for (let back = 0; back < 60; back++) {
+    const candidate = new Date(bp.year, bp.month, bp.day - back);
+    const day = candidate.getDate();
+    const dow = candidate.getDay();
+    let isDrawDay = false;
+    if (lotteryType === 'baac') {
+      isDrawDay = day === 16;
+    } else if (lotteryType === 'thai' || lotteryType === 'gsb') {
+      isDrawDay = day === 1 || day === 16;
+    } else if (allowed) {
+      isDrawDay = allowed.has(dow);
+    }
+
+    if (!isDrawDay) continue;
+    if (back === 0 && !isTodayCompleted) continue;
+    completedDate = candidate;
+    break;
+  }
+
+  return {
+    drawDateIso: `${completedDate.getFullYear()}-${pad(completedDate.getMonth() + 1)}-${pad(completedDate.getDate())}`,
+    drawDateStr: formatThaiDateLabel(completedDate),
+    dayOfWeek: THAI_DAY_NAMES[completedDate.getDay()]
+  };
+}
+
+export function evaluateDrawsFreshness(
+  draws: LotteryDraw4D[],
+  lotteryType: Lottery4DType,
+  referenceDate = new Date()
+): {
+  latestDrawDateIso: string;
+  latestDrawDateStr: string;
+  latestDrawNumber4D: string;
+  latestDrawSource: DrawImportSource;
+  expectedCompletedDateIso: string;
+  expectedCompletedDateStr: string;
+  isDataStale: boolean;
+} {
+  const expected = getLatestCompletedDrawInfo4D(lotteryType, referenceDate);
+  const sorted = [...draws]
+    .filter((d) => /^\d{4}$/.test(d.number4D))
+    .sort((a, b) => b.dateIso.localeCompare(a.dateIso));
+  const top = sorted[0];
+  const isRealTop =
+    Boolean(top) &&
+    (top.source !== 'database' || (lotteryType === 'thai' && VERIFIED_THAI_ISO_SET.has(top.dateIso)));
+  const isDataStale = !top || !isRealTop || top.dateIso < expected.drawDateIso;
+
+  return {
+    latestDrawDateIso: top?.dateIso || '',
+    latestDrawDateStr: top?.drawDate || '-',
+    latestDrawNumber4D: top?.number4D || '----',
+    latestDrawSource: top?.source || 'database',
+    expectedCompletedDateIso: expected.drawDateIso,
+    expectedCompletedDateStr: expected.drawDateStr,
+    isDataStale
   };
 }
 
@@ -1350,12 +1429,14 @@ function compute22SourcesRawVotes(
   return { definitions, posVoteCounts, posWeightedVotes, planetary };
 }
 
-// Prefer user-imported real draws for structural baseline when enough real history exists (>= 20 draws)
-// so seeded placeholders never distort real Dual-Window 200-draw structure.
+// Prefer verified real draws once >= 14 real draws exist (2+ full Dual-Window short cycles)
+// so seeded placeholders never distort live statistics or Cold Rebound gaps.
 function selectFidelityPool(draws: LotteryDraw4D[]): LotteryDraw4D[] {
   const valid = draws.filter((d) => /^\d{4}$/.test(d.number4D));
-  const realOnly = valid.filter((d) => d.source !== 'database');
-  if (realOnly.length >= 20) return realOnly;
+  const realOnly = valid.filter(
+    (d) => d.source !== 'database' || (d.lotteryType === 'thai' && VERIFIED_THAI_ISO_SET.has(d.dateIso))
+  );
+  if (realOnly.length >= 14) return realOnly;
   return valid;
 }
 
@@ -3146,6 +3227,8 @@ export function build4DPredictionSummary(
     hotColdVsHot7RoiDeltaPercent: 0
   };
 
+  const freshness = evaluateDrawsFreshness(validDraws, lotteryType);
+
   return {
     lotteryType,
     lotteryName: meta.name,
@@ -3176,7 +3259,14 @@ export function build4DPredictionSummary(
       meta.strategyMode === 'win4_3d'
         ? `สังเคราะห์ Pure Math 100% (${sniperData.sources22.length} แหล่ง · Dual-Window 60/40) · แกนวิน 4 ตัว [ ${sniperData.win4Breakdown.coreDigits4.join(' - ')} ] & วิน 7 หลักแตก 3 ตัว (${sniperData.wheeling3D.coreDigits7.join('-')}) · สถานะพอร์ต: ${cb.statusBadgeText}`
         : `สังเคราะห์ Pure Math 100% (${sniperData.sources22.length} แหล่ง · Dual-Window 60/40) · Super Number 4D: ${sniperData.superNumber4D} & วิน 7 หลักแตก 3 ตัว (${sniperData.wheeling3D.coreDigits7.join('-')}) · สถานะพอร์ต: ${cb.statusBadgeText}`,
-    generatedAt: new Date().toISOString()
+    generatedAt: new Date().toISOString(),
+    latestDrawDateIso: freshness.latestDrawDateIso,
+    latestDrawDateStr: freshness.latestDrawDateStr,
+    latestDrawNumber4D: freshness.latestDrawNumber4D,
+    latestDrawSource: freshness.latestDrawSource,
+    expectedCompletedDateIso: freshness.expectedCompletedDateIso,
+    expectedCompletedDateStr: freshness.expectedCompletedDateStr,
+    isDataStale: freshness.isDataStale
   };
 }
 

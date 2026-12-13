@@ -3,6 +3,7 @@ export type LotteryType = Lottery4DType;
 
 export type DrawImportSource =
   | 'database'
+  | 'auto-feed'
   | 'gemini-search'
   | 'text-cleaner'
   | 'image-ocr'
@@ -427,6 +428,13 @@ export interface AIPrediction4DResult {
   deepAnalysis: DeepAnalysisSection4D;
   narrative: string;
   generatedAt: string;
+  latestDrawDateIso?: string;
+  latestDrawDateStr?: string;
+  latestDrawNumber4D?: string;
+  latestDrawSource?: DrawImportSource;
+  expectedCompletedDateIso?: string;
+  expectedCompletedDateStr?: string;
+  isDataStale?: boolean;
 }
 
 export interface NextDrawInfo {
@@ -479,6 +487,7 @@ export interface TelegramConfig {
   lastNotifiedDraw?: string;
   lastNotifiedByLottery?: Partial<Record<Lottery4DType, string>>;
   lastAutoFetchedByLottery?: Partial<Record<Lottery4DType, string>>;
+  lastAutoFetchErrorByLottery?: Partial<Record<Lottery4DType, string>>;
 }
 
 export interface TelegramEnvStatus {
@@ -486,10 +495,24 @@ export interface TelegramEnvStatus {
   botTokenPreview?: string;
   hasChatId: boolean;
   chatIdPreview?: string;
+  hasGeminiKey?: boolean;
   hasSupabasePersistence?: boolean;
   hasKvPersistence?: boolean;
   hasCronSecret?: boolean;
   hasAdminSecret?: boolean;
+  latestDrawsByLottery?: Partial<
+    Record<
+      Lottery4DType,
+      {
+        dateIso: string;
+        drawDate: string;
+        number4D: string;
+        source: DrawImportSource;
+        expectedCompletedDateIso: string;
+        isStale: boolean;
+      }
+    >
+  >;
 }
 
 export interface TelegramDiscoveredChat {

@@ -9,13 +9,16 @@ import {
   LOTTERY_4D_LIST,
   LOTTERY_4D_META_MAP,
   build4DPredictionSummary,
+  evaluateDrawsFreshness,
   getAllDefault4DStore,
   getDefault4DDraws,
+  getLatestCompletedDrawInfo4D,
   getNextDrawInfo4D,
   mergeAndSanitizeLotteryDraws,
   parseThaiOrIsoDate,
   validateStrict4DNumber
 } from './src/data/lottery4DDatabase.ts';
+import { fetchDirectOfficialDraws } from './server/directLotteryFetcher.ts';
 import { THAI_DAY_NAMES, THAI_MONTH_NAMES } from './src/data/lotteryHistory.ts';
 import {
   DrawImportSource,
@@ -94,8 +97,13 @@ let telegramConfig: TelegramConfig = {
   lotteryTypes: ['lao', 'malay', 'vietnam', 'thai', 'baac', 'gsb'],
   lastNotifiedDraw: '',
   lastNotifiedByLottery: {},
-  lastAutoFetchedByLottery: {}
+  lastAutoFetchedByLottery: {},
+  lastAutoFetchErrorByLottery: {}
 };
+
+// In-memory cooldown to avoid hammering external sources when a draw hasn't posted yet
+const lastAutoFetchAttemptMs: Partial<Record<Lottery4DType, number>> = {};
+const AUTO_FETCH_COOLDOWN_MS = 10 * 60 * 1000;
 
 interface TelegramLogItem {
   id: string;
@@ -475,14 +483,45 @@ app.get('/api/health', (_req: Request, res: Response) => {
   res.json({ ok: true });
 });
 
-// Get current 4D draws for a country
-app.get('/api/4d/draws', (req: Request, res: Response) => {
+// Get current 4D draws for a country (with bounded self-healing catch-up if stored data is behind latest completed draw)
+app.get('/api/4d/draws', async (req: Request, res: Response) => {
   const lotteryType = parseSafeLotteryType(req.query.lotteryType);
-  const draws = drawsStore[lotteryType] || getDefault4DDraws(lotteryType);
+  let draws = drawsStore[lotteryType] || getDefault4DDraws(lotteryType);
+
+  const freshness = evaluateDrawsFreshness(draws, lotteryType);
+  const nowMs = Date.now();
+  const lastAttempt = lastAutoFetchAttemptMs[lotteryType] || 0;
+  if (freshness.isDataStale && nowMs - lastAttempt > AUTO_FETCH_COOLDOWN_MS) {
+    lastAutoFetchAttemptMs[lotteryType] = nowMs;
+    try {
+      const catchupPromise = verifyLatestDrawForLottery(lotteryType, 25);
+      const result = await Promise.race([
+        catchupPromise,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 5500))
+      ]);
+      if (result && Array.isArray(result.draws)) {
+        draws = result.draws;
+        telegramConfig.lastAutoFetchedByLottery = {
+          ...(telegramConfig.lastAutoFetchedByLottery || {}),
+          [lotteryType]: result.latestVerified.dateIso
+        };
+        if (telegramConfig.lastAutoFetchErrorByLottery?.[lotteryType]) {
+          const nextErr = { ...(telegramConfig.lastAutoFetchErrorByLottery || {}) };
+          delete nextErr[lotteryType];
+          telegramConfig.lastAutoFetchErrorByLottery = nextErr;
+        }
+        await savePersistedStore();
+      }
+    } catch {
+      // Keep returning available draws gracefully
+    }
+  }
+
   res.json({
     success: true,
     lotteryType,
     updatedAt: lastStoreUpdatedAtIso,
+    freshness: evaluateDrawsFreshness(draws, lotteryType),
     draws
   });
 });
@@ -492,6 +531,7 @@ app.post('/api/4d/draws/import', async (req: Request, res: Response) => {
   try {
     const lotteryType = parseSafeLotteryType(req.body?.lotteryType);
     const source: DrawImportSource =
+      req.body?.source === 'auto-feed' ||
       req.body?.source === 'gemini-search' ||
       req.body?.source === 'text-cleaner' ||
       req.body?.source === 'image-ocr' ||
@@ -537,26 +577,41 @@ app.post('/api/4d/draws/reset', async (req: Request, res: Response) => {
   });
 });
 
-// MODE 1: Auto-Fetch via Google Search Grounding (Strict 4D Parsing Validation + 10-draw visual audit preview)
+// MODE 1: Auto-Fetch via Direct Official Sources + Optional Gemini Google Search Grounding Fallback
 app.post('/api/4d/extract/auto-fetch', async (req: Request, res: Response) => {
   try {
-    if (!process.env.GEMINI_API_KEY) {
-      return res.status(400).json({
-        success: false,
-        error: 'ยังไม่ได้ตั้งค่า GEMINI_API_KEY ใน Settings > Secrets สำหรับใช้ Google Search Grounding'
-      });
-    }
-
     const lotteryType = parseSafeLotteryType(req.body?.lotteryType);
     const count = Math.min(50, Math.max(5, Number(req.body?.count) || 20));
     const meta = LOTTERY_4D_META_MAP[lotteryType];
 
-    const gsbExtraRule =
-      lotteryType === 'gsb'
-        ? '\n- คำสั่งเฉพาะสลากออมสิน: ให้ใช้คำค้นหา "ผลสลากออมสินพิเศษ" (ออกเวลา 10:30 น. ประกาศผลครบ 11:10 น.) เท่านั้น ห้ามดึงผลสลากกินแบ่งรัฐบาลไทยภาคบ่าย (16:00 น.) มาปนเด็ดขาด!'
-        : '';
+    let directItems: Array<{
+      drawDate: string;
+      dateIso: string;
+      dayOfWeek: string;
+      rawPrize?: string;
+      number4D: string;
+    }> = [];
+    let directSources: GroundingSourceLink[] = [];
 
-    const prompt = `ค้นหาผลรางวัลงวดย้อนหลังจริงของ "${meta.name}" (${meta.countryName}) จำนวน ${count} งวดล่าสุด เรียงลำดับจากงวดล่าสุดไปเก่าสุด
+    try {
+      const directResult = await fetchDirectOfficialDraws(lotteryType, count);
+      directItems = directResult.items;
+      directSources = directResult.sources;
+    } catch {
+      // Fallback cleanly to Gemini Grounding if available
+    }
+
+    const minDirectNeeded = Math.min(count, lotteryType === 'baac' || lotteryType === 'gsb' ? 3 : 7);
+    let geminiItems: typeof directItems = [];
+    let geminiSources: GroundingSourceLink[] = [];
+
+    if (directItems.length < minDirectNeeded && process.env.GEMINI_API_KEY) {
+      const gsbExtraRule =
+        lotteryType === 'gsb'
+          ? '\n- คำสั่งเฉพาะสลากออมสิน: ให้ใช้คำค้นหา "ผลสลากออมสินพิเศษ" (ออกเวลา 10:30 น. ประกาศผลครบ 11:10 น.) เท่านั้น ห้ามดึงผลสลากกินแบ่งรัฐบาลไทยภาคบ่าย (16:00 น.) มาปนเด็ดขาด!'
+          : '';
+
+      const prompt = `ค้นหาผลรางวัลงวดย้อนหลังจริงของ "${meta.name}" (${meta.countryName}) จำนวน ${count} งวดล่าสุด เรียงลำดับจากงวดล่าสุดไปเก่าสุด
 คำค้นแนะนำ: ${meta.searchQueryHint}
 
 กฎ Strict 4D Parsing Validation (ห้ามผิดพลาดเด็ดขาด):
@@ -572,55 +627,86 @@ app.post('/api/4d/extract/auto-fetch', async (req: Request, res: Response) => {
   "number4D": "เลขท้าย 4 ตัวของรางวัลหลักเท่านั้น เช่น 5654"
 }`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: prompt,
-      config: {
-        systemInstruction:
-          'You are a strict lottery data extractor. Use Google Search to verify actual recent draws. Return ONLY a valid JSON array with exact 4-digit strings in number4D taken strictly from the LAST 4 digits of the primary prize.',
-        tools: [{ googleSearch: {} }]
-      }
-    });
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          systemInstruction:
+            'You are a strict lottery data extractor. Use Google Search to verify actual recent draws. Return ONLY a valid JSON array with exact 4-digit strings in number4D taken strictly from the LAST 4 digits of the primary prize.',
+          tools: [{ googleSearch: {} }]
+        }
+      });
 
-    const rawText = stripJsonMarkdown(response.text || '[]');
-    let parsedList: any[] = [];
-    try {
-      const parsed = JSON.parse(rawText);
-      parsedList = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.draws) ? parsed.draws : [];
-    } catch {
-      return res.status(422).json({
+      const rawText = stripJsonMarkdown(response.text || '[]');
+      let parsedList: any[] = [];
+      try {
+        const parsed = JSON.parse(rawText);
+        parsedList = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.draws) ? parsed.draws : [];
+      } catch {
+        parsedList = [];
+      }
+
+      geminiItems = parsedList
+        .map((item, idx) => {
+          const validation = validateStrict4DNumber(String(item?.number4D || ''), String(item?.rawPrize || ''));
+          if (!validation.valid) return null;
+          const { dateIso, drawDate, dayOfWeek } = normalizeDateFields(lotteryType, item?.drawDate, item?.dateIso, idx);
+          return {
+            drawDate,
+            dateIso,
+            dayOfWeek,
+            rawPrize: item?.rawPrize ? String(item.rawPrize).replace(/\D/g, '') : undefined,
+            number4D: validation.number4D
+          };
+        })
+        .filter(Boolean) as typeof directItems;
+
+      const groundingChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+      geminiSources = groundingChunks
+        .map((c: any) => c?.web)
+        .filter((w: any) => w?.uri)
+        .map((w: any) => ({
+          title: String(w.title || w.uri),
+          uri: String(w.uri)
+        }))
+        .slice(0, 6);
+    }
+
+    const mergedByIso = new Map<string, (typeof directItems)[number]>();
+    for (const item of [...directItems, ...geminiItems]) {
+      if (!mergedByIso.has(item.dateIso)) {
+        mergedByIso.set(item.dateIso, item);
+      }
+    }
+    const mergedList = Array.from(mergedByIso.values())
+      .sort((a, b) => b.dateIso.localeCompare(a.dateIso))
+      .slice(0, count);
+
+    if (mergedList.length === 0) {
+      return res.status(502).json({
         success: false,
-        error: 'AI ค้นหาข้อมูลแล้วแต่ไม่สามารถแปลงเป็น JSON 4 หลักได้ กรุณาลองกดดึงข้อมูลอีกครั้ง'
+        error: process.env.GEMINI_API_KEY
+          ? 'ไม่พบผลรางวัลงวดล่าสุดจากแหล่งข้อมูลสาธารณะและ Google Search กรุณาลองอีกครั้ง'
+          : 'ไม่สามารถดึงผลรางวัลจากแหล่งข้อมูลสาธารณะได้ในขณะนี้ (ตั้งค่า GEMINI_API_KEY เป็นแหล่งสำรองเพิ่มเติมได้)'
       });
     }
 
-    const candidates = parsedList
-      .map((item, idx) => {
-        const validation = validateStrict4DNumber(String(item?.number4D || ''), String(item?.rawPrize || ''));
-        const { dateIso, drawDate, dayOfWeek } = normalizeDateFields(lotteryType, item?.drawDate, item?.dateIso, idx);
-        return {
-          id: `fetch-${lotteryType}-${dateIso}-${idx}`,
-          drawDate,
-          dateIso,
-          dayOfWeek,
-          rawPrize: item?.rawPrize ? String(item.rawPrize).replace(/\D/g, '') : undefined,
-          number4D: validation.number4D,
-          isValid4D: validation.valid,
-          validationNote: validation.note,
-          selected: validation.valid
-        };
-      })
-      .filter((c) => c.number4D.length > 0);
+    const candidates = mergedList.map((item, idx) => {
+      const validation = validateStrict4DNumber(item.number4D, item.rawPrize || '');
+      return {
+        id: `fetch-${lotteryType}-${item.dateIso}-${idx}`,
+        drawDate: item.drawDate,
+        dateIso: item.dateIso,
+        dayOfWeek: item.dayOfWeek,
+        rawPrize: item.rawPrize,
+        number4D: validation.number4D,
+        isValid4D: validation.valid,
+        validationNote: validation.note,
+        selected: validation.valid
+      };
+    });
 
-    const groundingChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
-    const groundingSources: GroundingSourceLink[] = groundingChunks
-      .map((c: any) => c?.web)
-      .filter((w: any) => w?.uri)
-      .map((w: any) => ({
-        title: String(w.title || w.uri),
-        uri: String(w.uri)
-      }))
-      .slice(0, 6);
+    const groundingSources = [...directSources, ...geminiSources].slice(0, 6);
 
     return res.json({
       success: true,
@@ -642,67 +728,108 @@ class VerifyDrawError extends Error {
   }
 }
 
-async function verifyLatestDrawForLottery(lotteryType: Lottery4DType) {
-  if (!process.env.GEMINI_API_KEY) {
-    throw new VerifyDrawError(400, 'ยังไม่ได้ตั้งค่า GEMINI_API_KEY สำหรับตรวจผลรางวัลล่าสุดอัตโนมัติ');
-  }
-
+async function verifyLatestDrawForLottery(lotteryType: Lottery4DType, backfillCount = 20) {
   const meta = LOTTERY_4D_META_MAP[lotteryType];
+  const expectedCompleted = getLatestCompletedDrawInfo4D(lotteryType, new Date());
 
-  const gsbVerifyGuard =
-    lotteryType === 'gsb'
-      ? '\n- คำสั่งบังคับสำหรับสลากออมสิน: ค้นหาเฉพาะ "ผลสลากออมสินพิเศษ" ที่ออกเวลา 10:30 น. (ประกาศผลครบ 11:10 น.) เท่านั้น ห้ามดึงผลหวยรัฐบาลไทยรอบบ่าย 16:00 น. มาใส่แทนเด็ดขาด หากผลสลากออมสินพิเศษยังไม่ประกาศ ให้ส่ง []'
-      : '';
-
-  const prompt = `ค้นหาผลรางวัล "งวดล่าสุดที่ออกแล้ว" ของ "${meta.name}" (${meta.countryName}) จำนวน 3 งวดล่าสุด เรียงจากงวดล่าสุดไปเก่าสุด
-คำค้นแนะนำ: ${meta.searchQueryHint}
-กฎ Strict 4D Parsing Validation:
-- ${meta.strictParsingRule}${gsbVerifyGuard}
-- ส่งกลับเป็น JSON Array ที่มี object รูปแบบ: {"drawDate": "วันที่งวด", "dateIso": "YYYY-MM-DD", "rawPrize": "เลขรางวัลหลักเต็ม", "number4D": "เลข 4 ตัวท้ายตรงเป๊ะ (0000-9999)"} เท่านั้น`;
-
-  const response = await ai.models.generateContent({
-    model: 'gemini-4-hydrogen',
-    contents: prompt,
-    config: {
-      systemInstruction:
-        'You are a strict lottery result verifier. Use Google Search to get the latest official draw result. Return ONLY a JSON array.',
-      tools: [{ googleSearch: {} }]
-    }
-  });
-
-  const rawText = stripJsonMarkdown(response.text || '[]');
-  let parsedList: any[] = [];
-  try {
-    const parsed = JSON.parse(rawText);
-    parsedList = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.draws) ? parsed.draws : [];
-  } catch {
-    throw new VerifyDrawError(422, 'ไม่สามารถแปลงผลตรวจรางวัลงวดล่าสุดเป็น JSON 4 หลักได้ กรุณาลองอีกครั้ง');
-  }
-
-  const validItems = parsedList
-    .map((item: any, idx: number) => {
-      const check = validateStrict4DNumber(String(item?.number4D || ''), String(item?.rawPrize || ''));
-      if (!check.valid) return null;
-      const { dateIso, drawDate, dayOfWeek } = normalizeDateFields(lotteryType, item?.drawDate, item?.dateIso, idx);
-      return {
-        drawDate,
-        dateIso,
-        dayOfWeek,
-        rawPrize: item?.rawPrize ? String(item.rawPrize).replace(/\D/g, '') : undefined,
-        number4D: check.number4D
-      };
-    })
-    .filter(Boolean) as Array<{
+  type VerifiedDrawCandidate = {
     drawDate: string;
     dateIso: string;
     dayOfWeek: string;
     rawPrize?: string;
     number4D: string;
-  }>;
+  };
+
+  let directItems: VerifiedDrawCandidate[] = [];
+  let directSources: GroundingSourceLink[] = [];
+  try {
+    const directRes = await fetchDirectOfficialDraws(lotteryType, backfillCount);
+    directItems = directRes.items;
+    directSources = directRes.sources;
+  } catch {
+    // Allow fallback to Gemini Search Grounding below
+  }
+
+  let geminiItems: VerifiedDrawCandidate[] = [];
+  let geminiSources: GroundingSourceLink[] = [];
+
+  const needsGeminiFallback =
+    (directItems.length === 0 || directItems[0].dateIso < expectedCompleted.drawDateIso) &&
+    Boolean(process.env.GEMINI_API_KEY);
+
+  if (needsGeminiFallback) {
+    const gsbVerifyGuard =
+      lotteryType === 'gsb'
+        ? '\n- คำสั่งบังคับสำหรับสลากออมสิน: ค้นหาเฉพาะ "ผลสลากออมสินพิเศษ" ที่ออกเวลา 10:30 น. (ประกาศผลครบ 11:10 น.) เท่านั้น ห้ามดึงผลหวยรัฐบาลไทยรอบบ่าย 16:00 น. มาใส่แทนเด็ดขาด หากผลสลากออมสินพิเศษยังไม่ประกาศ ให้ส่ง []'
+        : '';
+
+    const prompt = `ค้นหาผลรางวัล "งวดล่าสุดที่ออกแล้ว" ของ "${meta.name}" (${meta.countryName}) จำนวน ${Math.min(15, backfillCount)} งวดล่าสุด เรียงจากงวดล่าสุดไปเก่าสุด
+คำค้นแนะนำ: ${meta.searchQueryHint}
+กฎ Strict 4D Parsing Validation:
+- ${meta.strictParsingRule}${gsbVerifyGuard}
+- ส่งกลับเป็น JSON Array ที่มี object รูปแบบ: {"drawDate": "วันที่งวด", "dateIso": "YYYY-MM-DD", "rawPrize": "เลขรางวัลหลักเต็ม", "number4D": "เลข 4 ตัวท้ายตรงเป๊ะ (0000-9999)"} เท่านั้น`;
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        systemInstruction:
+          'You are a strict lottery result verifier. Use Google Search to get the latest official draw result. Return ONLY a JSON array.',
+        tools: [{ googleSearch: {} }]
+      }
+    });
+
+    const rawText = stripJsonMarkdown(response.text || '[]');
+    let parsedList: any[] = [];
+    try {
+      const parsed = JSON.parse(rawText);
+      parsedList = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.draws) ? parsed.draws : [];
+    } catch {
+      parsedList = [];
+    }
+
+    geminiItems = parsedList
+      .map((item: any, idx: number) => {
+        const check = validateStrict4DNumber(String(item?.number4D || ''), String(item?.rawPrize || ''));
+        if (!check.valid) return null;
+        const { dateIso, drawDate, dayOfWeek } = normalizeDateFields(lotteryType, item?.drawDate, item?.dateIso, idx);
+        return {
+          drawDate,
+          dateIso,
+          dayOfWeek,
+          rawPrize: item?.rawPrize ? String(item.rawPrize).replace(/\D/g, '') : undefined,
+          number4D: check.number4D
+        };
+      })
+      .filter(Boolean) as VerifiedDrawCandidate[];
+
+    const groundingChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+    geminiSources = groundingChunks
+      .map((c: any) => c?.web)
+      .filter((w: any) => w?.uri)
+      .map((w: any) => ({
+        title: String(w.title || w.uri),
+        uri: String(w.uri)
+      }))
+      .slice(0, 4);
+  }
+
+  // Merge verified items (Direct Official Feed takes precedence over Gemini on same date)
+  const mergedMap = new Map<string, VerifiedDrawCandidate>();
+  for (const item of [...directItems, ...geminiItems]) {
+    if (!mergedMap.has(item.dateIso)) mergedMap.set(item.dateIso, item);
+  }
+  const validItems = Array.from(mergedMap.values()).sort((a, b) => b.dateIso.localeCompare(a.dateIso));
 
   if (validItems.length === 0) {
-    throw new VerifyDrawError(422, 'ไม่พบผลรางวัล 4 หลักที่ผ่านเกณฑ์ตรวจสอบสำหรับงวดล่าสุด');
+    throw new VerifyDrawError(
+      502,
+      `ไม่พบผลรางวัล 4 หลักล่าสุดของ ${meta.shortName} จากแหล่งข้อมูลทางการ (ลองใหม่อีกครั้งภายหลัง)`
+    );
   }
+
+  const importSource: DrawImportSource = directItems.length > 0 ? 'auto-feed' : 'gemini-search';
+  const groundingSources = [...directSources, ...geminiSources].slice(0, 4);
 
   // Build honest pre-draw prediction scorecard BEFORE merging the new result
   const latest = validItems[0];
@@ -822,16 +949,7 @@ async function verifyLatestDrawForLottery(lotteryType: Lottery4DType) {
     };
   }
 
-  const { addedCount, updatedDraws } = await mergeDrawsIntoStore(lotteryType, validItems, 'gemini-search');
-  const groundingChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
-  const groundingSources: GroundingSourceLink[] = groundingChunks
-    .map((c: any) => c?.web)
-    .filter((w: any) => w?.uri)
-    .map((w: any) => ({
-      title: String(w.title || w.uri),
-      uri: String(w.uri)
-    }))
-    .slice(0, 4);
+  const { addedCount, updatedDraws } = await mergeDrawsIntoStore(lotteryType, validItems, importSource);
 
   return {
     lotteryType,
@@ -843,11 +961,19 @@ async function verifyLatestDrawForLottery(lotteryType: Lottery4DType) {
   };
 }
 
-// AUTO-VERIFY LATEST DRAW: Fetch the single latest draw via Google Search Grounding & auto-merge into store
+// AUTO-VERIFY LATEST DRAW: Fetch latest draws (Direct Official Feed + Gemini fallback) & auto-merge into store
 app.post('/api/4d/verify-latest', async (req: Request, res: Response) => {
   try {
     const lotteryType = parseSafeLotteryType(req.body?.lotteryType);
-    const result = await verifyLatestDrawForLottery(lotteryType);
+    const count = Math.min(40, Math.max(5, Number(req.body?.count) || 25));
+    const result = await verifyLatestDrawForLottery(lotteryType, count);
+    if (result?.latestVerified?.dateIso) {
+      telegramConfig.lastAutoFetchedByLottery = {
+        ...(telegramConfig.lastAutoFetchedByLottery || {}),
+        [lotteryType]: result.latestVerified.dateIso
+      };
+      await savePersistedStore();
+    }
     return res.json({
       success: true,
       ...result
@@ -1067,15 +1193,43 @@ function getTelegramEnvSecrets() {
 
 function getTelegramEnvStatus() {
   const env = getTelegramEnvSecrets();
+  const latestDrawsByLottery: Partial<
+    Record<
+      Lottery4DType,
+      {
+        dateIso: string;
+        drawDate: string;
+        number4D: string;
+        source: DrawImportSource;
+        expectedCompletedDateIso: string;
+        isStale: boolean;
+      }
+    >
+  > = {};
+
+  for (const meta of LOTTERY_4D_LIST) {
+    const f = evaluateDrawsFreshness(drawsStore[meta.id] || getDefault4DDraws(meta.id), meta.id);
+    latestDrawsByLottery[meta.id] = {
+      dateIso: f.latestDrawDateIso,
+      drawDate: f.latestDrawDateStr,
+      number4D: f.latestDrawNumber4D,
+      source: f.latestDrawSource,
+      expectedCompletedDateIso: f.expectedCompletedDateIso,
+      isStale: f.isDataStale
+    };
+  }
+
   return {
     hasBotToken: Boolean(env.botToken),
     botTokenPreview: maskSecretValue(env.botToken, 6, 4),
     hasChatId: Boolean(env.chatId),
     chatIdPreview: maskSecretValue(env.chatId, 4, 4),
+    hasGeminiKey: Boolean((process.env.GEMINI_API_KEY || '').trim()),
     hasSupabasePersistence: Boolean(getSupabaseConfig()),
     hasKvPersistence: Boolean(getKvConfig()),
     hasCronSecret: Boolean((process.env.CRON_SECRET || '').trim()),
-    hasAdminSecret: Boolean((process.env.ADMIN_API_SECRET || '').trim())
+    hasAdminSecret: Boolean((process.env.ADMIN_API_SECRET || '').trim()),
+    latestDrawsByLottery
   };
 }
 
@@ -1441,36 +1595,55 @@ async function runUnifiedCronTick(): Promise<{
   const nextLao = getNextDrawInfo4D('lao', now);
   const scheduleMode = telegramConfig.scheduleMode || 'per_lottery_offset';
 
-  // Stage 1: Post-draw Auto-Fetch (scheduled Bangkok GMT+7 post-completion:
-  // BAAC 10:50 · GSB 11:20 · Thai 16:15 · Vietnam/Malay 18:45 · Lao 20:45)
+  // Stage 1: Automatic Post-Draw & Missed-Draw Backfill Catch-Up
+  // Runs without requiring GEMINI_API_KEY (uses Direct Official Feeds + optional Gemini Search fallback).
+  // Automatically catches up ANY lottery whose stored real draw is older than its latest completed draw.
   const autoFetchedLotteries: Lottery4DType[] = [];
   const autoFetchErrors: Partial<Record<Lottery4DType, string>> = {};
+  const autoFetchedMap: Partial<Record<Lottery4DType, string>> = {
+    ...(telegramConfig.lastAutoFetchedByLottery || {})
+  };
+  const nextErrorMap: Partial<Record<Lottery4DType, string>> = {
+    ...(telegramConfig.lastAutoFetchErrorByLottery || {})
+  };
 
-  if (process.env.GEMINI_API_KEY) {
-    const autoFetchedMap: Partial<Record<Lottery4DType, string>> = {
-      ...(telegramConfig.lastAutoFetchedByLottery || {})
-    };
+  const nowMs = Date.now();
+  const staleLotteries = LOTTERY_4D_LIST.filter((meta) => {
+    const f = evaluateDrawsFreshness(drawsStore[meta.id] || getDefault4DDraws(meta.id), meta.id, now);
+    if (!f.isDataStale) return false;
+    const lastAttempt = lastAutoFetchAttemptMs[meta.id] || 0;
+    return nowMs - lastAttempt >= AUTO_FETCH_COOLDOWN_MS;
+  });
 
-    for (const meta of LOTTERY_4D_LIST) {
-      const todayDrawInfo = getNextDrawInfo4D(meta.id, midnightBangkok);
-      const isDrawDayToday = todayDrawInfo.drawDateIso === bangkok.dateIso;
-      const triggerMinutes = meta.autoFetchTimeMinutes ?? meta.drawTimeMinutes + 15;
-      const isPastAutoFetchWindow = bangkok.minutesOfDay >= triggerMinutes;
-      const alreadyFetchedToday = autoFetchedMap[meta.id] === bangkok.dateIso;
+  if (staleLotteries.length > 0) {
+    const results = await Promise.allSettled(
+      staleLotteries.map(async (meta) => {
+        lastAutoFetchAttemptMs[meta.id] = nowMs;
+        const verified = await verifyLatestDrawForLottery(meta.id, 25);
+        return { meta, verified };
+      })
+    );
 
-      if (isDrawDayToday && isPastAutoFetchWindow && !alreadyFetchedToday) {
-        try {
-          await verifyLatestDrawForLottery(meta.id);
-          autoFetchedMap[meta.id] = bangkok.dateIso;
-          autoFetchedLotteries.push(meta.id);
-        } catch (err: any) {
-          autoFetchErrors[meta.id] = err?.message || 'auto_fetch_failed';
-        }
+    let configChanged = false;
+    results.forEach((r, idx) => {
+      const meta = staleLotteries[idx];
+      if (r.status === 'fulfilled') {
+        const latestIso = r.value.verified.latestVerified.dateIso;
+        autoFetchedMap[meta.id] = latestIso;
+        delete nextErrorMap[meta.id];
+        autoFetchedLotteries.push(meta.id);
+        configChanged = true;
+      } else {
+        const msg = r.reason?.message || 'auto_fetch_failed';
+        autoFetchErrors[meta.id] = msg;
+        nextErrorMap[meta.id] = msg;
+        configChanged = true;
       }
-    }
+    });
 
-    if (autoFetchedLotteries.length > 0) {
+    if (configChanged) {
       telegramConfig.lastAutoFetchedByLottery = autoFetchedMap;
+      telegramConfig.lastAutoFetchErrorByLottery = nextErrorMap;
       await savePersistedStore();
     }
   }

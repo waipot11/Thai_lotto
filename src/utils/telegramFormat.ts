@@ -161,6 +161,15 @@ export function formatTelegramSectionHtml(
   }
   lines.push(`<b>📌 ${lotteryName}</b>`);
   lines.push(`🗓️ งวด: <b>${drawDateLabel}</b> · ปิดรับ: <b>${cutoffTimeLabel}</b>`);
+  if (pred.isDataStale) {
+    lines.push(
+      `⚠️ <b>ข้อมูลอ้างอิงค้าง:</b> ล่าสุด ${escapeTelegramHtml(pred.latestDrawDateStr || '-')} (${escapeTelegramHtml(pred.latestDrawNumber4D || '----')}) · ขาดผลงวด ${escapeTelegramHtml(pred.expectedCompletedDateStr || '-')}`
+    );
+  } else if (pred.latestDrawDateStr) {
+    lines.push(
+      `📊 อ้างอิงผลจริงล่าสุด: <b>${escapeTelegramHtml(pred.latestDrawDateStr)}</b> (<b>${escapeTelegramHtml(pred.latestDrawNumber4D || '----')}</b>)`
+    );
+  }
   lines.push(
     `${trafficEmoji} สถานะสูตร: <b>${escapeTelegramHtml(trafficShort)}</b> · Backtest ${btWindow} งวด (4D: <b>${bt4DOrWinPct}%</b> | โต๊ด 35 ชุด: <b>${btToad35Pct}%</b>)`
   );
