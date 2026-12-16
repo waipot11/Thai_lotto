@@ -1592,7 +1592,69 @@ function getBangkokDateAndMinutes(referenceDate = new Date()): {
   };
 }
 
-async function runUnifiedCronTick(): Promise<{
+let cronInFlightPromise: Promise<{
+  ok: boolean;
+  status: string;
+  bangkokDate: string;
+  bangkokTimeMinutes: number;
+  drawDate: string;
+  scheduleMode?: string;
+  autoFetchedLotteries?: Lottery4DType[];
+  autoFetchErrors?: Partial<Record<Lottery4DType, string>>;
+  sentLotteries?: Lottery4DType[];
+}> | null = null;
+
+async function acquireDistributedSendLock(lockKey: string, ttlSeconds = 43200): Promise<'acquired' | 'already_locked' | 'unavailable'> {
+  const kv = getKvConfig();
+  if (!kv) return 'unavailable';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    const claimVal = `${process.pid}-${Date.now()}`;
+    const res = await fetch(kv.url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${kv.token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(['SET', lockKey, claimVal, 'NX', 'EX', String(ttlSeconds)]),
+      signal: controller.signal
+    });
+    if (!res.ok) return 'unavailable';
+    const data: any = await res.json().catch(() => null);
+    if (data?.result === 'OK') return 'acquired';
+    if (data?.result === null) return 'already_locked';
+    return 'unavailable';
+  } catch {
+    return 'unavailable';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function releaseDistributedSendLock(lockKey: string): Promise<void> {
+  const kv = getKvConfig();
+  if (!kv) return;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+  try {
+    await fetch(kv.url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${kv.token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(['DEL', lockKey]),
+      signal: controller.signal
+    });
+  } catch {
+    // Ignore cleanup errors
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function runUnifiedCronTickInternal(): Promise<{
   ok: boolean;
   status: string;
   bangkokDate: string;
@@ -1603,10 +1665,9 @@ async function runUnifiedCronTick(): Promise<{
   autoFetchErrors?: Partial<Record<Lottery4DType, string>>;
   sentLotteries?: Lottery4DType[];
 }> {
-  await ensureStoreHydrated();
+  await ensureStoreHydrated(true);
   const now = new Date();
   const bangkok = getBangkokDateAndMinutes(now);
-  const midnightBangkok = new Date(`${bangkok.dateIso}T00:00:00+07:00`);
   const nextLao = getNextDrawInfo4D('lao', now);
   const scheduleMode = telegramConfig.scheduleMode || 'per_lottery_offset';
 
@@ -1781,11 +1842,68 @@ async function runUnifiedCronTick(): Promise<{
     };
   }
 
+  // Acquire atomic distributed locks BEFORE dispatching so concurrent servers/crons never double-send
+  const claimedEntries: Array<{ item: (typeof readyToSend)[number]; lockKey: string; lockState: 'acquired' | 'unavailable' }> = [];
+  for (const item of readyToSend) {
+    const lockKey = `tg_notify_claim:${item.type}:${item.info.drawDateIso}`;
+    const lockState = await acquireDistributedSendLock(lockKey);
+    if (lockState !== 'already_locked') {
+      claimedEntries.push({ item, lockKey, lockState });
+    }
+  }
+
+  if (claimedEntries.length === 0) {
+    return {
+      ok: true,
+      status: 'already_sent',
+      bangkokDate: bangkok.dateIso,
+      bangkokTimeMinutes: bangkok.minutesOfDay,
+      drawDate: readyToSend[0].info.drawDateIso,
+      scheduleMode,
+      autoFetchedLotteries,
+      autoFetchErrors: Object.keys(autoFetchErrors).length > 0 ? autoFetchErrors : undefined
+    };
+  }
+
+  // Re-check fresh cloud state once after claiming locks (guards fallback when KV is unavailable)
+  await ensureStoreHydrated(true);
+  const latestNotifiedMap: Partial<Record<Lottery4DType, string>> = {
+    ...(telegramConfig.lastNotifiedByLottery || {})
+  };
+  const finalToSend = claimedEntries.filter(
+    ({ item }) => latestNotifiedMap[item.type] !== item.info.drawDateIso
+  );
+
+  if (finalToSend.length === 0) {
+    return {
+      ok: true,
+      status: 'already_sent',
+      bangkokDate: bangkok.dateIso,
+      bangkokTimeMinutes: bangkok.minutesOfDay,
+      drawDate: readyToSend[0].info.drawDateIso,
+      scheduleMode,
+      autoFetchedLotteries,
+      autoFetchErrors: Object.keys(autoFetchErrors).length > 0 ? autoFetchErrors : undefined
+    };
+  }
+
+  // Optimistically persist claimed draw markers before sending to prevent overlapping ticks
+  const previousNotifiedSnapshot = { ...latestNotifiedMap };
+  const previousLastNotifiedDraw = telegramConfig.lastNotifiedDraw;
+  const sentLotteries: Lottery4DType[] = [];
+  for (const { item } of finalToSend) {
+    latestNotifiedMap[item.type] = item.info.drawDateIso;
+    sentLotteries.push(item.type);
+  }
+  telegramConfig.lastNotifiedByLottery = latestNotifiedMap;
+  telegramConfig.lastNotifiedDraw = finalToSend.map(({ item }) => `${item.type}:${item.info.drawDateIso}`).join('|');
+  await savePersistedStore();
+
   const budgetSetsCount = telegramConfig.budgetSetsCount ?? 3;
-  const sections = readyToSend.map(({ type, info, meta }) => {
-    const draws = drawsStore[type] || getDefault4DDraws(type);
-    const pred = build4DPredictionSummary(draws, type, info);
-    return formatTelegramSectionHtml(pred, meta, {
+  const sections = finalToSend.map(({ item }) => {
+    const draws = drawsStore[item.type] || getDefault4DDraws(item.type);
+    const pred = build4DPredictionSummary(draws, item.type, item.info);
+    return formatTelegramSectionHtml(pred, item.meta, {
       includeSniperSets: telegramConfig.includeSniperSets !== false,
       includeDefensiveScaling: telegramConfig.includeDefensiveScaling !== false,
       includeBackups: telegramConfig.includeBackups !== false,
@@ -1798,43 +1916,56 @@ async function runUnifiedCronTick(): Promise<{
       ? `แจ้งเตือนก่อนหวยออก ${leadMinutes} นาที`
       : `แจ้งเตือนรวมรอบเวลา ${telegramConfig.notifyTime} น.`;
 
-  const bannerHeader = `<b>🔔 แจ้งเตือนเลขเด็ด AI (${escapeTelegramHtml(modeHeader)} · ${readyToSend.length} สลาก)</b>`;
+  const bannerHeader = `<b>🔔 แจ้งเตือนเลขเด็ด AI (${escapeTelegramHtml(modeHeader)} · ${finalToSend.length} สลาก)</b>`;
   const footer = `<i>✨ สูตร Dual-Window 60/40 Pure Math · วิน 7 หลัก &amp; Smart Trim Top 60</i>`;
   const chunkedMessages = chunkTelegramHtmlSections(bannerHeader, sections, footer);
 
-  await dispatchTelegramMessage({
-    botToken: effectiveToken,
-    chatId: effectiveChatId,
-    messageThreadId: telegramConfig.messageThreadId,
-    message: chunkedMessages[0] || '',
-    messages: chunkedMessages,
-    parseMode: 'HTML',
-    drawDate: readyToSend.map((d) => `${d.meta.shortName} ${d.info.drawDateStr}`).join(' / '),
-    pinMessage: telegramConfig.pinMessage,
-    disableNotification: telegramConfig.disableNotification,
-    isSimulated: false
-  });
-
-  const sentLotteries: Lottery4DType[] = [];
-  for (const d of readyToSend) {
-    notifiedMap[d.type] = d.info.drawDateIso;
-    sentLotteries.push(d.type);
+  try {
+    await dispatchTelegramMessage({
+      botToken: effectiveToken,
+      chatId: effectiveChatId,
+      messageThreadId: telegramConfig.messageThreadId,
+      message: chunkedMessages[0] || '',
+      messages: chunkedMessages,
+      parseMode: 'HTML',
+      drawDate: finalToSend.map(({ item }) => `${item.meta.shortName} ${item.info.drawDateStr}`).join(' / '),
+      pinMessage: telegramConfig.pinMessage,
+      disableNotification: telegramConfig.disableNotification,
+      isSimulated: false
+    });
+  } catch (err) {
+    // Roll back pre-send claim only if dispatch failed so a retry can succeed later
+    telegramConfig.lastNotifiedByLottery = previousNotifiedSnapshot;
+    telegramConfig.lastNotifiedDraw = previousLastNotifiedDraw;
+    await savePersistedStore();
+    await Promise.all(
+      finalToSend
+        .filter((e) => e.lockState === 'acquired')
+        .map((e) => releaseDistributedSendLock(e.lockKey))
+    );
+    throw err;
   }
-  telegramConfig.lastNotifiedByLottery = notifiedMap;
-  telegramConfig.lastNotifiedDraw = readyToSend.map((d) => `${d.type}:${d.info.drawDateIso}`).join('|');
-  await savePersistedStore();
 
   return {
     ok: true,
     status: 'sent',
     bangkokDate: bangkok.dateIso,
     bangkokTimeMinutes: bangkok.minutesOfDay,
-    drawDate: readyToSend[0].info.drawDateIso,
+    drawDate: finalToSend[0].item.info.drawDateIso,
     scheduleMode,
     autoFetchedLotteries,
     autoFetchErrors: Object.keys(autoFetchErrors).length > 0 ? autoFetchErrors : undefined,
     sentLotteries
   };
+}
+
+async function runUnifiedCronTick() {
+  if (!cronInFlightPromise) {
+    cronInFlightPromise = runUnifiedCronTickInternal().finally(() => {
+      cronInFlightPromise = null;
+    });
+  }
+  return cronInFlightPromise;
 }
 
 const handleUnifiedCronTick = async (_req: Request, res: Response) => {
