@@ -8,7 +8,12 @@ import {
   TelegramEnvStatus,
   TelegramLog
 } from '../types/lottery';
-import { LOTTERY_4D_LIST, LOTTERY_4D_META_MAP } from '../data/lottery4DDatabase';
+import {
+  DEFAULT_DAYS_BEFORE_BY_LOTTERY,
+  LOTTERY_4D_LIST,
+  LOTTERY_4D_META_MAP,
+  getEffectiveDaysBeforeDraw
+} from '../data/lottery4DDatabase';
 import {
   MAX_TELEGRAM_CHARS,
   escapeTelegramHtml,
@@ -123,6 +128,7 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
     scheduleMode: 'per_lottery_offset',
     minutesBeforeDraw: 60,
     daysBeforeDraw: 0,
+    daysBeforeDrawByLottery: { ...DEFAULT_DAYS_BEFORE_BY_LOTTERY },
     notifyTime: '15:00',
     botToken: '',
     chatId: '',
@@ -286,7 +292,12 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
           const restored: TelegramConfig = {
             ...config,
             ...(serverCfg || {}),
-            ...localBackup.config
+            ...localBackup.config,
+            daysBeforeDrawByLottery: {
+              ...DEFAULT_DAYS_BEFORE_BY_LOTTERY,
+              ...(serverCfg?.daysBeforeDrawByLottery || {}),
+              ...(localBackup.config.daysBeforeDrawByLottery || {})
+            }
           };
           setConfig(restored);
           onEnabledChange?.(Boolean(restored.isTelegramEnabled));
@@ -305,7 +316,14 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
             timestamp: localBackup.savedAt
           });
         } else if (serverCfg) {
-          const merged: TelegramConfig = { ...config, ...serverCfg };
+          const merged: TelegramConfig = {
+            ...config,
+            ...serverCfg,
+            daysBeforeDrawByLottery: {
+              ...DEFAULT_DAYS_BEFORE_BY_LOTTERY,
+              ...(serverCfg.daysBeforeDrawByLottery || {})
+            }
+          };
           setConfig(merged);
           onEnabledChange?.(Boolean(merged.isTelegramEnabled));
 
@@ -532,19 +550,24 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
     setTimeout(() => setCopiedEnvKey(null), 2000);
   };
 
+  const selectedDaysBeforeDraw = getEffectiveDaysBeforeDraw(
+    prediction.lotteryType,
+    config.daysBeforeDrawByLottery
+  );
+
   const computedNotifyDateStr = useMemo(() => {
     const d = new Date(`${nextDraw.drawDateIso}T12:00:00Z`);
-    d.setUTCDate(d.getUTCDate() - config.daysBeforeDraw);
+    d.setUTCDate(d.getUTCDate() - selectedDaysBeforeDraw);
     const months = [
       'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
       'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'
     ];
     return `${d.getUTCDate()} ${months[d.getUTCMonth()]} ${d.getUTCFullYear() + 543}`;
-  }, [nextDraw.drawDateIso, config.daysBeforeDraw]);
+  }, [nextDraw.drawDateIso, selectedDaysBeforeDraw]);
 
   const computedDaysLeft = useMemo(() => {
-    return nextDraw.daysUntilDraw - config.daysBeforeDraw;
-  }, [nextDraw.daysUntilDraw, config.daysBeforeDraw]);
+    return nextDraw.daysUntilDraw - selectedDaysBeforeDraw;
+  }, [nextDraw.daysUntilDraw, selectedDaysBeforeDraw]);
 
   const scheduleMode = config.scheduleMode || 'per_lottery_offset';
   const leadMinutes = config.minutesBeforeDraw || 60;
@@ -566,15 +589,15 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
               <Send className="w-3.5 h-3.5" />
               <span>
                 {scheduleMode === 'per_lottery_offset'
-                  ? `ระบบแจ้งเตือนแยกตามเวลาออกของแต่ละหวย (ล่วงหน้า ${leadMinutes} นาที ก่อนเวลาปิดรับ)`
-                  : `ระบบแจ้งเตือนรวมเวลาเดียวทุกหวย (${config.notifyTime} น. · ก่อนหวยออก ${config.daysBeforeDraw} วัน)`}
+                  ? `แจ้งเตือนแยกตามเวลาออกของแต่ละหวย (ไทย/ธ.ก.ส./ออมสิน ส่งก่อน 1 วัน · ลาว/มาเลย์/ฮานอย ส่งวันออก ล่วงหน้า ${leadMinutes} นาที)`
+                  : `แจ้งเตือนรวมเวลาเดียว ${config.notifyTime} น. (ไทย/ธ.ก.ส./ออมสิน ส่งก่อน 1 วัน · ลาว/มาเลย์/ฮานอย ส่งวันออก)`}
               </span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-white">
               ส่ง Super Number 4D เข้ากลุ่ม Telegram ทันที & อัตโนมัติ
             </h2>
             <p className="text-slate-300 text-sm mt-1">
-              ส่งแนวทางตามเวลาออกรางวัลจริงของทั้ง 6 สลาก (ธ.ก.ส. 10:30 · ออมสิน 10:30 ครบ 11:10 · ไทย 16:00 · มาเลย์/ฮานอย 18:30 · ลาว 20:30 น.) พร้อม Auto-Fetch ตรวจผลหลังออกรางวัล
+              ไทย/ธ.ก.ส./ออมสิน แจ้งเตือนล่วงหน้าก่อนหวยออก 1 วัน (ธ.ก.ส./ออมสิน 09:30 น. · ไทย 15:00 น.) ส่วนลาว/มาเลย์/ฮานอย แจ้งเตือนวันหวยออก พร้อม Auto-Fetch ตรวจผลอัตโนมัติ
             </p>
           </div>
 
@@ -614,7 +637,9 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
           <div className="bg-slate-950/60 border border-sky-500/30 rounded-2xl p-4">
             <div className="text-xs text-sky-400 flex items-center gap-1.5 mb-1">
               <Bell className="w-3.5 h-3.5" />
-              <span>กำหนดส่งเข้ากลุ่ม ({config.daysBeforeDraw === 0 ? 'วันหวยออก' : `ก่อน ${config.daysBeforeDraw} วัน`})</span>
+              <span>
+                กำหนดส่งเข้ากลุ่ม ({selectedDaysBeforeDraw === 0 ? 'วันหวยออก' : `ก่อนหวยออก ${selectedDaysBeforeDraw} วัน`})
+              </span>
             </div>
             <div className="text-lg font-bold text-sky-300">{computedNotifyDateStr}</div>
             <div className="text-xs text-slate-400 mt-1 font-mono">
@@ -659,13 +684,23 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
             <div className="text-xs text-slate-400 flex items-center gap-1.5 mb-1">
               <Settings className="w-3.5 h-3.5 text-indigo-400" />
               <span>
-                {scheduleMode === 'per_lottery_offset' ? 'วัน & นาทีก่อนหวยออก' : 'วันล่วงหน้า & เวลาส่ง'}
+                {scheduleMode === 'per_lottery_offset'
+                  ? `วันส่ง (${LOTTERY_4D_META_MAP[prediction.lotteryType].shortName}) & นาทีก่อนออก`
+                  : `วันส่ง (${LOTTERY_4D_META_MAP[prediction.lotteryType].shortName}) & เวลาส่ง`}
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-2 mt-1">
               <select
-                value={config.daysBeforeDraw}
-                onChange={(e) => handleSaveConfig({ daysBeforeDraw: Number(e.target.value) })}
+                value={selectedDaysBeforeDraw}
+                onChange={(e) =>
+                  handleSaveConfig({
+                    daysBeforeDrawByLottery: {
+                      ...DEFAULT_DAYS_BEFORE_BY_LOTTERY,
+                      ...(config.daysBeforeDrawByLottery || {}),
+                      [prediction.lotteryType]: Number(e.target.value)
+                    }
+                  })
+                }
                 className="bg-slate-900 border border-slate-700 text-white rounded-lg px-2 py-1 text-xs font-semibold focus:outline-none focus:border-sky-400"
               >
                 <option value={0}>วันหวยออก (0 วัน)</option>
@@ -714,6 +749,7 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
                 scheduleMode === 'per_lottery_offset'
                   ? formatMinutesToTime(lot.drawTimeMinutes - leadMinutes)
                   : config.notifyTime;
+              const effectiveDays = getEffectiveDaysBeforeDraw(lot.id, config.daysBeforeDrawByLottery);
               const isEnabled = activeLotteryTypes.includes(lot.id);
               return (
                 <div
@@ -727,7 +763,8 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
                   <div className="font-semibold text-white truncate">{lot.shortName}</div>
                   <div className="text-[11px] text-slate-400 font-mono">ออก {lot.drawTimeLabel}</div>
                   <div className="text-[11px] text-sky-300 font-mono font-bold">
-                    แจ้งเตือน {alertTimeStr} น.
+                    {effectiveDays > 0 ? `ก่อน ${effectiveDays} วัน · ` : 'วันออก · '}
+                    {alertTimeStr} น.
                   </div>
                   <div className="text-[10px] text-emerald-400 font-mono">
                     ดึงผล {lot.autoFetchTimeLabel}
@@ -1355,7 +1392,11 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
           <div className="rounded-2xl bg-slate-900/70 border border-slate-800 p-5 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <h3 className="text-sm font-bold text-white">ตัวอย่างข้อความในกลุ่ม Telegram</h3>
-              <span className="text-[11px] text-sky-400 font-medium">ก่อนหวยออก {config.daysBeforeDraw} วัน</span>
+              <span className="text-[11px] text-sky-400 font-medium">
+                {selectedDaysBeforeDraw === 0
+                  ? 'แจ้งเตือนวันหวยออก'
+                  : `ก่อนหวยออก ${selectedDaysBeforeDraw} วัน`}
+              </span>
             </div>
 
             <div className="rounded-2xl overflow-hidden border border-slate-700 bg-[#0e1621] shadow-inner">

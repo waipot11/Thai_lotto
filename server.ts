@@ -6,12 +6,14 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
 import {
+  DEFAULT_DAYS_BEFORE_BY_LOTTERY,
   LOTTERY_4D_LIST,
   LOTTERY_4D_META_MAP,
   build4DPredictionSummary,
   evaluateDrawsFreshness,
   getAllDefault4DStore,
   getDefault4DDraws,
+  getEffectiveDaysBeforeDraw,
   getLatestCompletedDrawInfo4D,
   getNextDrawInfo4D,
   mergeAndSanitizeLotteryDraws,
@@ -84,6 +86,7 @@ let telegramConfig: TelegramConfig = {
   scheduleMode: 'per_lottery_offset',
   minutesBeforeDraw: 60,
   daysBeforeDraw: 0,
+  daysBeforeDrawByLottery: { ...DEFAULT_DAYS_BEFORE_BY_LOTTERY },
   notifyTime: '15:00',
   botToken: '',
   chatId: '',
@@ -156,7 +159,14 @@ function applyParsedStore(parsed: any) {
     }
   }
   if (parsed.telegramConfig && typeof parsed.telegramConfig === 'object') {
-    telegramConfig = { ...telegramConfig, ...parsed.telegramConfig };
+    telegramConfig = {
+      ...telegramConfig,
+      ...parsed.telegramConfig,
+      daysBeforeDrawByLottery: {
+        ...DEFAULT_DAYS_BEFORE_BY_LOTTERY,
+        ...(parsed.telegramConfig.daysBeforeDrawByLottery || {})
+      }
+    };
   }
   if (Array.isArray(parsed.telegramLogs)) {
     telegramLogs = parsed.telegramLogs;
@@ -1405,10 +1415,15 @@ app.get('/api/telegram/config', (req: Request, res: Response) => {
 });
 
 app.post('/api/telegram/config', requireAdminSecret, async (req: Request, res: Response) => {
-  const newConfig = req.body;
+  const newConfig = req.body || {};
   telegramConfig = {
     ...telegramConfig,
-    ...newConfig
+    ...newConfig,
+    daysBeforeDrawByLottery: {
+      ...DEFAULT_DAYS_BEFORE_BY_LOTTERY,
+      ...(telegramConfig.daysBeforeDrawByLottery || {}),
+      ...(newConfig.daysBeforeDrawByLottery || {})
+    }
   };
   await savePersistedStore();
   res.json({
@@ -1668,8 +1683,13 @@ async function runUnifiedCronTick(): Promise<{
       : LOTTERY_4D_LIST.map((m) => m.id);
 
   const dueDraws = targetTypes
-    .map((t) => ({ type: t, info: getNextDrawInfo4D(t, now), meta: LOTTERY_4D_META_MAP[t] }))
-    .filter(({ info }) => info.daysUntilDraw - (telegramConfig.daysBeforeDraw || 0) <= 0);
+    .map((t) => ({
+      type: t,
+      info: getNextDrawInfo4D(t, now),
+      meta: LOTTERY_4D_META_MAP[t],
+      daysBefore: getEffectiveDaysBeforeDraw(t, telegramConfig.daysBeforeDrawByLottery)
+    }))
+    .filter(({ info, daysBefore }) => info.daysUntilDraw - daysBefore <= 0);
 
   if (dueDraws.length === 0) {
     return {

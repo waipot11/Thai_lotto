@@ -45,6 +45,7 @@ export const LOTTERY_4D_META_MAP: Record<Lottery4DType, Lottery4DMeta> = {
     drawTimeMinutes: 20 * 60 + 30,
     autoFetchTimeLabel: '20:45 น.',
     autoFetchTimeMinutes: 20 * 60 + 45,
+    defaultDaysBeforeDraw: 0,
     strictParsingRule:
       'ใช้เลขชุด 4 ตัวท้ายของรางวัลเลข 6 ตัวหลัก หวยลาวพัฒนา เท่านั้น (เช่น ออก 834286 ใช้ 4286 · ห้ามนำเลข 2 หลักหน้า เลข 2 ตัวล่าง หรือสลับหลักมาปน)',
     searchQueryHint: 'ผลหวยลาวพัฒนา เลข 6 ตัว 4 ตัวท้าย ย้อนหลัง ล่าสุด',
@@ -63,6 +64,7 @@ export const LOTTERY_4D_META_MAP: Record<Lottery4DType, Lottery4DMeta> = {
     drawTimeMinutes: 18 * 60 + 30,
     autoFetchTimeLabel: '18:45 น.',
     autoFetchTimeMinutes: 18 * 60 + 45,
+    defaultDaysBeforeDraw: 0,
     strictParsingRule: 'ใช้เฉพาะเลข 4 ตัวของรางวัลที่ 1 (1st Prize 4D) เท่านั้น ห้ามดึงรางวัลที่ 2/3 หรือ Special/Consolation',
     searchQueryHint: 'ผลหวยมาเลย์ 4D Magnum 1st Prize ย้อนหลัง ล่าสุด',
     accentColor: 'sky'
@@ -80,6 +82,7 @@ export const LOTTERY_4D_META_MAP: Record<Lottery4DType, Lottery4DMeta> = {
     drawTimeMinutes: 18 * 60 + 30,
     autoFetchTimeLabel: '18:45 น.',
     autoFetchTimeMinutes: 18 * 60 + 45,
+    defaultDaysBeforeDraw: 0,
     strictParsingRule: 'ใช้เฉพาะเลขท้าย 4 ตัวของรางวัลพิเศษ (Đặc Biệt 5 หลัก ตัดเอา 4 ตัวท้าย) ห้ามใช้เลข 4 ตัวหน้าหรือรางวัลรอง',
     searchQueryHint: 'ผลหวยฮานอยปกติ รางวัลพิเศษ 4 ตัวท้าย ย้อนหลัง ล่าสุด',
     accentColor: 'rose'
@@ -97,6 +100,7 @@ export const LOTTERY_4D_META_MAP: Record<Lottery4DType, Lottery4DMeta> = {
     drawTimeMinutes: 16 * 60,
     autoFetchTimeLabel: '16:15 น.',
     autoFetchTimeMinutes: 16 * 60 + 15,
+    defaultDaysBeforeDraw: 1,
     strictParsingRule: 'ดึงเฉพาะ "เลขท้าย 4 ตัวของรางวัลที่ 1" (6 หลัก ตัดเอา 4 ตัวท้าย) ห้ามดึงเลข 4 ตัวหน้าหรือเลขหน้า/ท้าย 3 ตัวเด็ดขาด',
     searchQueryHint: 'ผลสลากกินแบ่งรัฐบาล รางวัลที่ 1 ย้อนหลัง ล่าสุด',
     accentColor: 'amber'
@@ -114,6 +118,7 @@ export const LOTTERY_4D_META_MAP: Record<Lottery4DType, Lottery4DMeta> = {
     drawTimeMinutes: 10 * 60 + 30,
     autoFetchTimeLabel: '10:50 น.',
     autoFetchTimeMinutes: 10 * 60 + 50,
+    defaultDaysBeforeDraw: 1,
     strictParsingRule: 'ใช้เลขท้าย 4 ตัว (และ 3 ตัวท้าย) ของรางวัลที่ 1 สลาก ธ.ก.ส. 7 หลัก สำหรับระบบวิน 4 ตัวแตก 3 ตัว',
     searchQueryHint: 'ผลสลาก ธ.ก.ส. รางวัลที่ 1 ย้อนหลัง ล่าสุด',
     accentColor: 'teal'
@@ -132,6 +137,7 @@ export const LOTTERY_4D_META_MAP: Record<Lottery4DType, Lottery4DMeta> = {
     resultCompleteMinutes: 11 * 60 + 10,
     autoFetchTimeLabel: '11:20 น.',
     autoFetchTimeMinutes: 11 * 60 + 20,
+    defaultDaysBeforeDraw: 1,
     strictParsingRule:
       'ค้นหาเฉพาะ "ผลสลากออมสินพิเศษ" (ออก 10:30 น. ประกาศผลครบ 11:10 น.) ใช้เลขท้าย 4 ตัว (และ 3 ตัวท้าย) ของรางวัลที่ 1 สลากออมสิน 7 หลัก ห้ามดึงผลหวยรัฐบาลไทยภาคบ่าย (16:00 น.) มาปนเด็ดขาด',
     searchQueryHint: 'ผลสลากออมสินพิเศษ รางวัลที่ 1 ย้อนหลัง ล่าสุด',
@@ -147,6 +153,26 @@ export const LOTTERY_4D_LIST: Lottery4DMeta[] = [
   LOTTERY_4D_META_MAP.baac,
   LOTTERY_4D_META_MAP.gsb
 ];
+
+export const DEFAULT_DAYS_BEFORE_BY_LOTTERY: Record<Lottery4DType, number> = {
+  lao: LOTTERY_4D_META_MAP.lao.defaultDaysBeforeDraw,
+  malay: LOTTERY_4D_META_MAP.malay.defaultDaysBeforeDraw,
+  vietnam: LOTTERY_4D_META_MAP.vietnam.defaultDaysBeforeDraw,
+  thai: LOTTERY_4D_META_MAP.thai.defaultDaysBeforeDraw,
+  baac: LOTTERY_4D_META_MAP.baac.defaultDaysBeforeDraw,
+  gsb: LOTTERY_4D_META_MAP.gsb.defaultDaysBeforeDraw
+};
+
+export function getEffectiveDaysBeforeDraw(
+  lotteryType: Lottery4DType,
+  daysBeforeByLottery?: Partial<Record<Lottery4DType, number>>
+): number {
+  const override = daysBeforeByLottery?.[lotteryType];
+  if (typeof override === 'number' && Number.isFinite(override) && override >= 0) {
+    return Math.min(3, Math.floor(override));
+  }
+  return LOTTERY_4D_META_MAP[lotteryType].defaultDaysBeforeDraw;
+}
 
 // Deterministic PRNG for generating clean historical archive draws where needed
 function seededRandom(seed: number): () => number {
@@ -713,7 +739,7 @@ export function getNextDrawInfo4D(lotteryType: Lottery4DType, referenceDate = ne
   );
 
   const autoPostDate = new Date(target);
-  autoPostDate.setDate(target.getDate() - 1);
+  autoPostDate.setDate(target.getDate() - meta.defaultDaysBeforeDraw);
   const daysUntilAutoPost = Math.round(
     (autoPostDate.getTime() - todayBangkok.getTime()) / (1000 * 60 * 60 * 24)
   );

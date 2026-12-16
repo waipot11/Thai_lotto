@@ -23,6 +23,7 @@ export interface Lottery4DMeta {
   resultCompleteMinutes?: number; // When full prize announcement finishes (e.g. GSB 11:10 = 670)
   autoFetchTimeLabel: string; // Scheduled Stage-1 auto-fetch time (Bangkok GMT+7)
   autoFetchTimeMinutes: number; // Scheduled Stage-1 auto-fetch trigger in Bangkok minutes
+  defaultDaysBeforeDraw: number; // 0 = draw day, 1 = 1 day before draw (e.g. Thai, BAAC, GSB)
   strictParsingRule: string;
   searchQueryHint: string;
   accentColor: 'emerald' | 'sky' | 'rose' | 'amber' | 'teal' | 'pink';
@@ -472,7 +473,8 @@ export interface TelegramConfig {
   isTelegramEnabled: boolean;
   scheduleMode?: 'per_lottery_offset' | 'fixed_time'; // per_lottery_offset = X minutes before each lottery's official draw time
   minutesBeforeDraw?: number; // 30..180 mins before draw time when scheduleMode === 'per_lottery_offset'
-  daysBeforeDraw: number; // 0 (day of draw) to 3 days before
+  daysBeforeDraw: number; // Legacy global fallback: 0 (day of draw) to 3 days before
+  daysBeforeDrawByLottery?: Partial<Record<Lottery4DType, number>>; // Per-lottery advance days (Thai/BAAC/GSB default to 1)
   notifyTime: string; // used when scheduleMode === 'fixed_time'
   botToken: string;
   chatId: string;
