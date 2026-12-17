@@ -4,6 +4,7 @@ import {
   SmartFilter3DCriteria,
   buildFiltered3DCsv,
   buildFiltered4DCsv,
+  computeAvoidDigitsForDraws,
   computePositional4DStats,
   filterAll10000Combinations,
   filterAll1000ThreeDigitCombinations
@@ -31,6 +32,10 @@ const ALL_RATIOS_3D = ['3:0', '2:1', '1:2', '0:3'];
 export const StatisticsView: React.FC<StatisticsViewProps> = ({ draws, lotteryType }) => {
   const meta = LOTTERY_4D_META_MAP[lotteryType];
   const stats = useMemo(() => computePositional4DStats(draws), [draws]);
+  const avoidPositions = useMemo(
+    () => computeAvoidDigitsForDraws(draws, lotteryType),
+    [draws, lotteryType]
+  );
 
   const [filterMode, setFilterMode] = useState<'4d' | '3d'>(
     meta.strategyMode === 'win4_3d' ? '3d' : '4d'
@@ -136,9 +141,9 @@ export const StatisticsView: React.FC<StatisticsViewProps> = ({ draws, lotteryTy
   const handleAutoFillColdKills = () => {
     if (filterMode === '3d') {
       const coldKills3D: [string[], string[], string[]] = [
-        stats.positions[1].coldDigits.slice(0, 2).map((d) => d.digit),
-        stats.positions[2].coldDigits.slice(0, 2).map((d) => d.digit),
-        stats.positions[3].coldDigits.slice(0, 2).map((d) => d.digit)
+        [...avoidPositions[1].avoidDigits],
+        [...avoidPositions[2].avoidDigits],
+        [...avoidPositions[3].avoidDigits]
       ];
       setCriteria3D((prev) => ({
         ...prev,
@@ -152,10 +157,10 @@ export const StatisticsView: React.FC<StatisticsViewProps> = ({ draws, lotteryTy
     }
 
     const coldKills: [string[], string[], string[], string[]] = [
-      stats.positions[0].coldDigits.slice(0, 2).map((d) => d.digit),
-      stats.positions[1].coldDigits.slice(0, 2).map((d) => d.digit),
-      stats.positions[2].coldDigits.slice(0, 2).map((d) => d.digit),
-      stats.positions[3].coldDigits.slice(0, 2).map((d) => d.digit)
+      [...avoidPositions[0].avoidDigits],
+      [...avoidPositions[1].avoidDigits],
+      [...avoidPositions[2].avoidDigits],
+      [...avoidPositions[3].avoidDigits]
     ];
     setCriteria((prev) => ({
       ...prev,
@@ -478,7 +483,7 @@ export const StatisticsView: React.FC<StatisticsViewProps> = ({ draws, lotteryTy
               className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>ตั้งค่าตามโซนสถิติเด่นอัตโนมัติ</span>
+              <span>ตัดเลขดับความน่าจะเป็นต่ำสุด + โซนเด่นอัตโนมัติ</span>
             </button>
 
             <button
@@ -664,12 +669,12 @@ export const StatisticsView: React.FC<StatisticsViewProps> = ({ draws, lotteryTy
 
           {/* Right: Positional Kill Digits */}
           <div className="lg:col-span-7 bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-semibold text-white">
-                4. ตัดเลขดับประจำหลัก (คลิกตัวเลขที่ต้องการตัดทิ้งในแต่ละหลัก)
+                4. ตัดเลขดับ / เลขควรเลี่ยงประจำหลัก (พัน · ร้อย · สิบ · หน่วย)
               </div>
               <span className="text-[11px] text-rose-400">
-                สีแดง = ตัดทิ้ง
+                แนะนำจากความน่าจะเป็นต่ำสุด: {avoidPositions.map((p) => `${p.positionLabel.replace('หลัก', '')}:${p.avoidDigits.join('/')}`).join(' · ')}
               </span>
             </div>
 

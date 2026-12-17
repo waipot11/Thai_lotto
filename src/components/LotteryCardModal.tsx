@@ -29,7 +29,7 @@ export const LotteryCardModal: React.FC<LotteryCardModalProps> = ({
   const handleDownload = () => {
     if (!canvasRef.current) return;
     const link = document.createElement('a');
-    link.download = `4D-${prediction.lotteryType}-${prediction.drawDateIso}.png`;
+    link.download = `fb-card-${prediction.lotteryType}-${prediction.drawDateIso}.png`;
     link.href = canvasRef.current.toDataURL('image/png');
     link.click();
 
@@ -46,7 +46,7 @@ export const LotteryCardModal: React.FC<LotteryCardModalProps> = ({
               <ImageIcon className="w-4 h-4" />
             </div>
             <h3 className="text-lg font-bold text-white">
-              การ์ดสรุปตัวเลข 4D ({prediction.lotteryName})
+              การ์ดรูปภาพแชร์ Facebook · วิน 6 หลัก &amp; 5 คู่ติดดาว ({prediction.lotteryName})
             </h3>
           </div>
           <button
@@ -91,7 +91,11 @@ export const LotteryCardModal: React.FC<LotteryCardModalProps> = ({
             className="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-bold shadow-lg shadow-amber-500/20 flex items-center gap-2 transition-all cursor-pointer"
           >
             <Download className="w-4 h-4" />
-            <span>{downloadSuccess ? 'ดาวน์โหลดเสร็จสิ้น!' : 'ดาวน์โหลดรูปภาพ (1080x1080 PNG)'}</span>
+            <span>
+              {downloadSuccess
+                ? 'ดาวน์โหลดการ์ดรูปภาพแล้ว!'
+                : 'ดาวน์โหลดการ์ดรูปภาพ (แชร์ Facebook)'}
+            </span>
           </button>
         </div>
       </div>

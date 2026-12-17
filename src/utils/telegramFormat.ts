@@ -9,8 +9,16 @@ export function escapeTelegramHtml(text: string): string {
     .replace(/>/g, '&gt;');
 }
 
+function normalizeHtmlLineBreaks(text: string): string {
+  return String(text || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div)>/gi, '\n')
+    .replace(/<(p|div)(?:\s+[^>]*)?>/gi, '');
+}
+
 export function stripTelegramHtml(html: string): string {
-  return String(html || '')
+  return normalizeHtmlLineBreaks(html)
     .replace(/<\/?(b|strong|i|em|code|pre|u|s)>/gi, '')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
@@ -19,11 +27,13 @@ export function stripTelegramHtml(html: string): string {
 
 /**
  * Sanitizes user-edited HTML for Telegram Bot API parse_mode='HTML'.
- * Preserves valid balanced <b>, <i>, <code>, <pre> tags while escaping any stray &, <, >
- * so Telegram never rejects the payload with 400 Bad Request: can't parse entities.
+ * Converts any <br> tags to '\n' (since Telegram does not support <br>),
+ * preserves valid balanced <b>, <i>, <code>, <pre> tags while escaping stray &, <, >.
  */
 export function sanitizeTelegramHtml(input: string): string {
-  const raw = String(input || '');
+  const raw = normalizeHtmlLineBreaks(input)
+    .replace(/<(\/?)strong>/gi, '<$1b>')
+    .replace(/<(\/?)em>/gi, '<$1i>');
   const tagPattern = /<\/?(b|i|code|pre)>/gi;
   const openStack: string[] = [];
   let out = '';
@@ -98,7 +108,9 @@ export function formatGridPreLines(items: string[], cols: number): string {
 export interface TelegramSectionFormatOptions {
   includeSniperSets?: boolean;
   includeDefensiveScaling?: boolean;
+  includeRedPauseAlert?: boolean;
   includeBackups?: boolean;
+  winMode?: 'win5_budget' | 'win6_standard';
   budgetSetsCount?: 1 | 3 | 4 | 5 | 12;
   customHeaderLine?: string;
 }
@@ -110,51 +122,39 @@ export function formatTelegramSectionHtml(
 ): string {
   const includeSniper = options.includeSniperSets !== false;
   const includeScaling = options.includeDefensiveScaling !== false;
+  const includeRedPauseAlert = options.includeRedPauseAlert !== false;
   const includeBackups = options.includeBackups !== false;
+  const winMode = options.winMode === 'win5_budget' ? 'win5_budget' : 'win6_standard';
   const requestedBudgetCount = options.budgetSetsCount ?? 3;
 
   const cb = pred.circuitBreaker;
-  const isWin4Mode = pred.strategyMode === 'win4_3d';
   const lotteryName = escapeTelegramHtml(pred.lotteryName || meta.name);
   const drawDateLabel = escapeTelegramHtml(`${pred.drawDate} (${pred.dayOfWeek})`);
   const cutoffTimeLabel = escapeTelegramHtml(meta.drawTimeLabel || '-');
 
   const trafficEmoji =
     cb.status === 'red_pause' ? '🔴' : cb.status === 'yellow_nearmiss' ? '🟡' : '🟢';
-  const trafficShort =
+  const trafficText =
     cb.status === 'red_pause'
-      ? 'แดง · หยุดพัก 1 งวด'
+      ? 'งดลงทุนชั่วคราว (สูตรกำลังปรับฐาน)'
       : cb.status === 'yellow_nearmiss'
-        ? 'เหลือง · ลดงบ 1 ชุด'
-        : 'เขียว · เดินหน้า';
+        ? 'เหลือง · เฝ้าระวัง 1 ชุด'
+        : 'เขียว · เดินหน้าตามแผน';
 
-  const w3 = pred.wheeling3D;
+  const focusW6 = pred.focus2DAndWin6;
+  const dynTop5 = pred.dynamicTop5Sources;
+  const avoidPos = pred.avoidDigitsByPosition;
   const w3Bt = pred.wheeling3DBacktest;
-  const hot6Text = w3?.hotDigits6?.length ? w3.hotDigits6.join(' - ') : '-';
-  const coldReboundText = w3?.coldReboundDigit
-    ? `${w3.coldReboundDigit} (ห่าง ${w3.coldReboundGapDraws} งวด)`
-    : '-';
-  const core7Text = w3 ? w3.coreDigits7.join(' - ') : '-';
-
-  const dw = pred.dualWindowMomentum;
-  const anchorUnique = dw
-    ? Array.from(
-        new Set([
-          ...dw.anchorDigitsOverall,
-          ...dw.perPositionSummary.flatMap((p) => p.anchorDigits)
-        ])
-      )
-    : [];
-  const anchorText =
-    anchorUnique.length > 0
-      ? anchorUnique.join(' - ')
-      : w3?.top3Digits.join(' - ') || '-';
 
   const btWindow = w3Bt?.totalEvaluated || 200;
-  const bt4DOrWinPct = isWin4Mode ? pred.nearMissOrWinRate200 : pred.winRate200;
-  const btToad35Pct = w3Bt?.toad35WinRatePercent ?? 0;
+  const btFocus2DPct = w3Bt?.focus2DWinRatePercent ?? 0;
+  const btToad20Pct = w3Bt?.win6Toad20WinRatePercent ?? 0;
+  const btCombinedPct = w3Bt?.primaryCombinedWinRatePercent ?? 0;
 
-  // 1. ส่วนหัว (Header)
+  const top5Names = (dynTop5?.activeTop5Names || []).slice(0, 5);
+  const activeCount = dynTop5?.activeTop5Ids?.length || 5;
+
+  // 1. ส่วนหัว (Header) — ใช้ \n เท่านั้น ไม่ใช้ <br>
   const lines: string[] = [];
   if (options.customHeaderLine) {
     lines.push(options.customHeaderLine);
@@ -170,98 +170,109 @@ export function formatTelegramSectionHtml(
       `📊 อ้างอิงผลจริงล่าสุด: <b>${escapeTelegramHtml(pred.latestDrawDateStr)}</b> (<b>${escapeTelegramHtml(pred.latestDrawNumber4D || '----')}</b>)`
     );
   }
-  lines.push(
-    `${trafficEmoji} สถานะสูตร: <b>${escapeTelegramHtml(trafficShort)}</b> · Backtest ${btWindow} งวด (4D: <b>${bt4DOrWinPct}%</b> | โต๊ด 35 ชุด: <b>${btToad35Pct}%</b>)`
-  );
-  lines.push(
-    `🔢 เลขเด่น 7 หลัก (เรียง): <b>${escapeTelegramHtml(core7Text)}</b>`
-  );
-  lines.push(
-    `🔥 <b>6 เลขร้อน:</b> ${escapeTelegramHtml(hot6Text)} | ❄️ <b>1 เลขเย็นกันน็อก:</b> ${escapeTelegramHtml(coldReboundText)}`
-  );
-  lines.push(`📍 เลขยืนพื้น (Anchor): <b>${escapeTelegramHtml(anchorText)}</b>`);
 
-  // 2. โซนที่ 1 (หวยชุด 4 ตัวหัวกะทิ & กันทุน)
-  const effectiveSetsCount =
-    cb.status === 'red_pause'
-      ? 0
-      : cb.status === 'yellow_nearmiss'
-        ? 1
-        : Math.max(1, Math.min(12, requestedBudgetCount));
-  const displaySlice = pred.sniperSets.slice(0, effectiveSetsCount > 0 ? effectiveSetsCount : requestedBudgetCount);
-  const elite4DSets = displaySlice.map((s) => s.number4D);
-  const elite3DSets = pred.win4Breakdown.threeDigitStraightSets.slice(
-    0,
-    effectiveSetsCount > 0 ? Math.min(4, effectiveSetsCount) : 3
+  lines.push(
+    `${trafficEmoji} <b>สถานะพอร์ต (เช็ก 3 งวดล่าสุด):</b> <b>${escapeTelegramHtml(trafficText)}</b>`
   );
-
-  lines.push('');
-  lines.push(`<b>🎯 โซนที่ 1: หวยชุด 4 ตัวหัวกะทิ &amp; กันทุน</b>`);
-
-  if (includeSniper) {
-    if (isWin4Mode) {
-      lines.push(`👑 แกนวิน 4 ตัว: <b>${escapeTelegramHtml(pred.win4Breakdown.coreDigits4.join(' - '))}</b>`);
-      lines.push(
-        cb.status === 'red_pause'
-          ? `⏸️ ชุด 3 ตัวเน้น (พักสังเกตการณ์): ${escapeTelegramHtml(pred.win4Breakdown.threeDigitStraightSets.join(' | '))}`
-          : `👑 ชุดเน้น (${elite3DSets.length} ชุด): <b>${escapeTelegramHtml(elite3DSets.join(' | '))}</b>`
-      );
-    } else {
-      lines.push(
-        cb.status === 'red_pause'
-          ? `⏸️ ชุด 4 ตัวหัวกะทิ (พักสังเกตการณ์): ${escapeTelegramHtml(elite4DSets.join(' | '))}`
-          : `👑 ชุด 4 ตัวหัวกะทิ (${elite4DSets.length} ชุด): <b>${escapeTelegramHtml(elite4DSets.join(' | '))}</b>`
-      );
-    }
+  if (cb.status === 'red_pause' && includeRedPauseAlert) {
+    lines.push(
+      `🚨 <b>ป้ายเตือนสถานะพอร์ตสีแดง:</b> หลุดติดกัน ${cb.consecutiveMisses} งวดใน 3 งวดล่าสุด — <b>งดลงทุนชั่วคราว (สูตรกำลังปรับฐาน)</b>`
+    );
   }
 
-  if (includeBackups) {
-    const twoFront = Array.from(new Set(elite4DSets.map((n) => n.slice(0, 2))));
-    const twoBack = Array.from(new Set(elite4DSets.map((n) => n.slice(-2))));
-    if (twoFront.length > 0 || twoBack.length > 0) {
-      lines.push(
-        `🛡️ 2 ตัวกันทุน หน้า: <b>${escapeTelegramHtml(twoFront.join(' · '))}</b> | ท้าย: <b>${escapeTelegramHtml(twoBack.join(' · '))}</b>`
-      );
-    }
+  lines.push(
+    `📈 Backtest ${btWindow} งวด: เด่น 2 ตัว <b>${btFocus2DPct}%</b> | วิน 6 โต๊ด 20 ชุด <b>${btToad20Pct}%</b> | รวมเข้าเป้า <b>${btCombinedPct}%</b>`
+  );
+  lines.push(
+    `⚡ Dynamic Top <b>${activeCount}/22</b> แหล่ง (7 งวดล่าสุด): ${escapeTelegramHtml(top5Names.join(', ') || '-')}`
+  );
+
+  // 2. โซนที่ 1 (ชุดเลขเด่น 2 ตัว & เลขดับประจำหลัก)
+  lines.push('');
+  lines.push(`<b>🎯 โซนที่ 1: ชุดเลขเด่น 2 ตัว (เน้นกลับหน้า-หลัง · ไม่ปักหลัก)</b>`);
+
+  if (includeSniper && focusW6) {
+    const pairLabels = focusW6.focus2DPairs.slice(0, 5).map((p) =>
+      p.straightPair === p.reversePair ? p.straightPair : `${p.straightPair}/${p.reversePair}`
+    );
+    lines.push(
+      cb.status === 'red_pause'
+        ? `⏸️ ชุดเน้นติดดาว 5 คู่ (อ้างอิงระหว่างปรับฐาน): ${escapeTelegramHtml(pairLabels.join(' · '))}`
+        : `⭐ <b>ชุดเน้นติดดาว 5 คู่ (ไป-กลับ):</b> <b>${escapeTelegramHtml(pairLabels.join('  ·  '))}</b>`
+    );
+    lines.push(
+      `📋 คัดลอก 2 ตัวเด่น (${focusW6.focus2DExpandedNumbers.length} หาง): <code>${escapeTelegramHtml(focusW6.focus2DExpandedNumbers.join(','))}</code>`
+    );
+  }
+
+  if (avoidPos && avoidPos.length === 4) {
+    const avoidStr = avoidPos
+      .map((p) => `${p.positionLabel.replace('หลัก', '')}: ${p.avoidDigits.join('/')}`)
+      .join(' | ');
+    lines.push(`🚫 <b>เลขดับ/ควรเลี่ยง 4 หลัก:</b> ${escapeTelegramHtml(avoidStr)}`);
   }
 
   if (includeScaling) {
-    const effectiveCostBaht = effectiveSetsCount * (cb.recommendedUnitCostBaht || 120);
-    const budgetText =
+    const modeLabel =
+      winMode === 'win5_budget'
+        ? 'โหมดประหยัดทุน: วิน 5 หลัก (16 หาง / โต๊ด 10 ชุด)'
+        : 'โหมดมาตรฐาน: วิน 6 หลัก (30 หาง / โต๊ด 20 ชุด)';
+    const effectiveSetsCount =
       cb.status === 'red_pause'
-        ? `หยุดพัก 1 งวด (0 บ.)`
-        : `${effectiveCostBaht.toLocaleString()} บ. (${effectiveSetsCount} ชุด)`;
-    lines.push(`💰 งบแนะนำ: <b>${escapeTelegramHtml(budgetText)}</b>`);
+        ? 0
+        : cb.status === 'yellow_nearmiss'
+          ? 1
+          : Math.max(1, Math.min(12, requestedBudgetCount));
+    const statusNote =
+      cb.status === 'red_pause'
+        ? 'งดลงทุนชั่วคราว (สูตรกำลังปรับฐาน)'
+        : cb.status === 'yellow_nearmiss'
+          ? `ลดสัดส่วนเฝ้าระวัง (${effectiveSetsCount} หน่วย)`
+          : modeLabel;
+    lines.push(`💰 แผนการเดินเงิน: <b>${escapeTelegramHtml(statusNote)}</b>`);
   }
 
-  // 3. โซนที่ 2 (ชุดวิน 7 หลัก -> 3 ตัว)
-  if (w3) {
-    const toadGrid = formatGridPreLines(w3.toad35Sets, 5); // 7 แถว x 5 คอลัมน์
+  // 3. โซนที่ 2 (วิน 5 หลัก ประหยัดทุน หรือ วิน 6 หลัก มาตรฐาน)
+  if (focusW6) {
+    const isWin5 = winMode === 'win5_budget';
+    const coreDigits = isWin5 ? focusW6.win5CoreDigits : focusW6.win6CoreDigits;
+    const toadSets = isWin5 ? focusW6.win5Toad10Sets : focusW6.win6Toad20Sets;
+    const twoDigitPerms = isWin5
+      ? focusW6.win5TwoDigit20Perms.slice(0, 16)
+      : focusW6.win6TwoDigit30Perms;
+    const doubleSets = isWin5 ? focusW6.win5Doubles5Sets : focusW6.win6Doubles6Sets;
+
+    const toadGrid = formatGridPreLines(toadSets, 5);
     lines.push('');
-    lines.push(`<b>🎲 โซนที่ 2: วิน 7 หลัก → 3 ตัว (ตัวทำกำไรหลักสำหรับเล่นจริง)</b>`);
     lines.push(
-      `⭐ <b>ชุด 3 ตัวโต๊ด 35 ชุด</b> (เข้าเป้า ${btToad35Pct}% · มาครบ 3 ตัวในวง 7 หลักเข้าทันที ไม่สนตำแหน่ง):`
+      isWin5
+        ? `<b>✂️ โซนที่ 2 (โหมดประหยัดทุน): วิน 5 หลัก [${escapeTelegramHtml(coreDigits.join(' - '))}] (ตัดเลข ${escapeTelegramHtml(focusW6.win6LowestStatDigit)} สถิติต่ำสุด)</b>`
+        : `<b>🎲 โซนที่ 2 (โหมดมาตรฐาน): วิน 6 หลัก [${escapeTelegramHtml(coreDigits.join(' - '))}] (เน้นโต๊ด/ไม่ปักหลัก)</b>`
+    );
+    lines.push(
+      `⭐ <b>3 ตัวโต๊ด ${toadSets.length} ชุด (เรียง 0 ท้าย)</b> (ไม่สนตำแหน่ง):`
     );
     lines.push(`<pre>${escapeTelegramHtml(toadGrid)}</pre>`);
-    lines.push(`📋 <b>คัดลอก 3 ตัวโต๊ด 35 ชุด (คั่นด้วย ,)</b>:`);
-    lines.push(`<code>${escapeTelegramHtml(w3.toad35Sets.join(','))}</code>`);
+    lines.push(`📋 <b>คัดลอกโต๊ด ${toadSets.length} ชุด</b>:`);
+    lines.push(`<code>${escapeTelegramHtml(toadSets.join(','))}</code>`);
 
-    if (includeBackups && w3.double15Sets.length > 0) {
+    if (includeBackups) {
       lines.push(
-        `⚡ กันเบิ้ล 15 ชุด (Top 3: ${escapeTelegramHtml(w3.top3Digits.join(','))}): <code>${escapeTelegramHtml(w3.double15Sets.join(' '))}</code>`
+        `🛡️ <b>2 ตัววิน (${twoDigitPerms.length} หาง)</b>: <code>${escapeTelegramHtml(twoDigitPerms.join(','))}</code>`
       );
-    }
-
-    if (w3.smartTrim60Sets.length > 0) {
-      const smartRoiStr =
-        w3Bt && Number.isFinite(w3Bt.smartTrim60RoiPercent)
-          ? ` · ROI 200 งวด: ${w3Bt.smartTrim60RoiPercent >= 0 ? '+' : ''}${w3Bt.smartTrim60RoiPercent}% (เทียบ 210 ชุด ${w3Bt.full210RoiPercent >= 0 ? '+' : ''}${w3Bt.full210RoiPercent}%)`
-          : '';
-      lines.push('');
-      lines.push(
-        `🎯 <b>ตัวเลือก 3 ตัวตรง Smart Trim ${w3.smartTrim60Sets.length} ชุด</b> (ตัดเฉพาะผลรวม &lt;6/&gt;24 &amp; เลขตอง · คัด Dual-Window ไม่ล็อกหลัก${escapeTelegramHtml(smartRoiStr)}):`
-      );
-      lines.push(`<code>${escapeTelegramHtml(w3.smartTrim60Sets.join(','))}</code>`);
+      if (!isWin5 && focusW6.win6Budget2DPerms && focusW6.win6Budget2DPerms.length > 0) {
+        lines.push(
+          `✂️ <b>2 ตัวคัดเน้นประหยัดทุน (${focusW6.win6Budget2DPerms.length} หาง)</b>: <code>${escapeTelegramHtml(focusW6.win6Budget2DPerms.join(','))}</code>`
+        );
+      }
+      if (focusW6.win6Top3DoubleHedge) {
+        const hedgeDoubles = isWin5 ? doubleSets.slice(0, 3) : focusW6.win6Top3DoubleHedge.doubles2D;
+        lines.push(
+          `⚡ <b>ชุดกันเบิ้ล/กันหาม</b> (3 เด่น ${escapeTelegramHtml(focusW6.win6Top3DoubleHedge.top3Digits.join('-'))}): <code>${escapeTelegramHtml(hedgeDoubles.join(' '))}</code>`
+        );
+      } else {
+        lines.push(`⚡ <b>ชุดกันเบิ้ล</b>: <code>${escapeTelegramHtml(doubleSets.join(' '))}</code>`);
+      }
     }
   }
 

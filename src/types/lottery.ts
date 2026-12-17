@@ -193,6 +193,15 @@ export interface Wheeling3DBacktestSummary {
   combined3DWinRatePercent: number;
   sniper4DWinRatePercent: number;
   advantageDeltaPercent: number; // toad35WinRatePercent - sniper4DWinRatePercent
+  // New Primary Focus Metrics: 2D Focus (โต๊ด/ไม่ปักหลัก) & Win-6 (20 ชุด 3 ตัวโต๊ด & 15 คู่ 2 ตัวไม่ปักหลัก)
+  focus2DHitCount?: number;
+  focus2DWinRatePercent?: number;
+  win6Toad20HitCount?: number;
+  win6Toad20WinRatePercent?: number;
+  win6Two15HitCount?: number;
+  win6Two15WinRatePercent?: number;
+  primaryCombinedHitCount?: number; // focus2D OR win6Toad20 hit
+  primaryCombinedWinRatePercent?: number;
   // 210-Set Full vs Smart Trim Top 60 ROI comparison (1 Baht/set vs 1,000 Baht payout)
   full210HitCount: number;
   full210WinRatePercent: number;
@@ -222,6 +231,79 @@ export interface Wheeling3DBacktestSummary {
   hotColdVsHot7RoiDeltaPercent: number; // toad35RoiPercent - hot7BaselineRoiPercent
 }
 
+export interface AvoidDigitStatEntry {
+  digit: string;
+  probPct: number;
+  prob7Pct: number;
+  prob200Pct: number;
+  count200: number;
+  gapDraws: number;
+}
+
+export interface AvoidDigitPositionItem {
+  positionIndex: 0 | 1 | 2 | 3; // 0=พัน, 1=ร้อย, 2=สิบ, 3=หน่วย
+  positionLabel: string; // 'หลักพัน' | 'หลักร้อย' | 'หลักสิบ' | 'หลักหน่วย'
+  avoidDigits: string[]; // Bottom lowest-probability digits (typically 2 per position)
+  lowestProbStats: AvoidDigitStatEntry[];
+  rationale: string;
+}
+
+export interface Focus2DPairItem {
+  pairSorted: string; // Canonical non-positional pair e.g. '48'
+  straightPair: string; // Top ordered direction e.g. '48'
+  reversePair: string; // Reversed pair e.g. '84'
+  score: number;
+  top5Votes: number; // How many of the Active Top 5 sources contain both/either digits
+  rationale: string;
+}
+
+export interface Focus2DAndWin6Breakdown {
+  // ชุดเลขเด่น 2 ตัว (เน้นโต๊ด/ไม่ปักหลัก)
+  focus2DPairs: Focus2DPairItem[]; // Top 5 canonical pairs (โต๊ด 2 ตัว / กลับหน้า-หลัง)
+  focus2DExpandedNumbers: string[]; // All straight + reverse numbers from Top 5 pairs (up to 10 unique 2D numbers)
+  focus2DPrimary4: string[]; // Top 4 crisp 2D focus numbers
+  // วิน 6 หลัก (เน้นโต๊ด/ไม่ปักหลัก)
+  win6CoreDigits: string[]; // 6 distinct core digits sorted ascending ('0'..'9')
+  win6CoreDigitsRanked: string[]; // 6 core digits ranked highest score -> lowest
+  win6LowestStatDigit: string; // Single lowest-stat digit in Win-6 (can be trimmed for Win-5 = 10 toad sets)
+  win6DigitStats: { digit: string; score: number; rank: number }[];
+  win6Toad20Sets: string[]; // C(6,3) = 20 non-repeating 3-digit toad sets (เรียง 0 ไว้ท้ายเสมอ เช่น 130)
+  win6TwoDigit15Pairs: string[]; // C(6,2) = 15 unordered 2-digit toad pairs (ไม่ปักหลัก)
+  win6TwoDigit30Perms: string[]; // P(6,2) = 30 ordered 2-digit numbers (ไม่รวมเบิ้ล)
+  win6Budget2DPairs: string[]; // Budget mode: Top 8-10 pairs (16-20 หาง) cutting lowest-stat pairs
+  win6Budget2DPerms: string[]; // Budget mode: 16-20 ordered 2-digit numbers (ไป-กลับ)
+  win6Doubles6Sets: string[]; // 6 double numbers AA from win6CoreDigits
+  win6Top3DoubleHedge: {
+    top3Digits: string[]; // Top 3 ranked digits of Win-6
+    doubles2D: string[]; // 3 double numbers AA e.g. 00, 33, 11
+    doublesAndHams3D: string[]; // 6 double/ham 3-digit hedge sets from Top 3 (zero-last toad & ABA ham)
+  };
+  // วิน 5 หลัก (ตัดตัวสถิติต่ำสุด 1 ตัวออก เหลือ 10 ชุดโต๊ด)
+  win5CoreDigits: string[]; // 5 remaining digits sorted ascending
+  win5Toad10Sets: string[]; // C(5,3) = 10 non-repeating 3-digit toad sets (เรียง 0 ไว้ท้ายเสมอ)
+  win5TwoDigit10Pairs: string[]; // C(5,2) = 10 unordered 2-digit pairs
+  win5TwoDigit20Perms: string[]; // P(5,2) = 20 ordered 2-digit perms
+  win5Doubles5Sets: string[]; // 5 doubles AA from win5CoreDigits
+  win6FilteredStraightSets: string[]; // P(6,3) = 120 filtered by positional Avoid Digits (พัน/ร้อย/สิบ/หน่วย)
+  // สรุปเลขดับ/ควรเลี่ยง
+  avoidDigitsByPosition: [
+    AvoidDigitPositionItem,
+    AvoidDigitPositionItem,
+    AvoidDigitPositionItem,
+    AvoidDigitPositionItem
+  ];
+  summaryNote: string;
+}
+
+export interface DynamicTop5SourceSummary {
+  evalWindowDraws: number; // 7 draws
+  totalArchiveDraws: number; // e.g. 219 draws
+  activeTop5Ids: string[];
+  activeTop5Names: string[];
+  activeTop5Hits7: { id: string; sourceName: string; hits7: number; rank: number; effectiveWeight: number }[];
+  mutedCount: number; // 17 muted sources
+}
+
 export type CircuitBreakerState = 'normal' | 'yellow_nearmiss' | 'red_pause';
 
 export interface CircuitBreakerAnalysis {
@@ -233,6 +315,8 @@ export interface CircuitBreakerAnalysis {
   coldStreakWithoutNearMiss: number;
   naturalLosingStreakAvg: number;
   naturalColdStreakAvg: number;
+  recent3DrawResults?: ('win' | 'near_miss' | 'cold_miss')[]; // Newest 3 draws audit
+  recent3MissCount?: number;
   recommendedSetsCount: number; // 4 in normal, 1 in yellow_nearmiss, 0 in red_pause
   recommendedUnitCostBaht: number; // 120
   recommendedBudgetBaht: number; // 480 in normal, 120 in yellow_nearmiss, 0 in red_pause
@@ -333,9 +417,12 @@ export interface Lottery4DSourceEntry {
   sourceName: string;
   category: Source4DCategory;
   weight: number;
-  adaptiveMultiplier?: number; // Walk-forward causal multiplier (0.65x - 1.65x)
-  effectiveWeight?: number; // weight * adaptiveMultiplier
-  recentHitsCount?: number; // recent hit alignment score in calibration window
+  adaptiveMultiplier?: number; // Walk-forward causal multiplier (Top 5 > 0, muted 17 = 0)
+  effectiveWeight?: number; // weight * adaptiveMultiplier (0 when muted)
+  recentHitsCount?: number; // cumulative hits across archive
+  hitsInLast7?: number; // hits in most recent 7 draws (0..7)
+  isTop5Active?: boolean; // true only for Top 5 highest-hitting sources in last 7 draws
+  selectionRank7?: number; // 1..22 rank in last 7 draws
   digits4D: [string, string, string, string];
   candidate4D: string;
   twoBack: string;
@@ -345,7 +432,8 @@ export interface Lottery4DSourceEntry {
 
 export interface PositionCollisionRow {
   digit: string; // '0'..'9'
-  posCounts: [number, number, number, number]; // votes out of 22 at หลักพัน, หลักร้อย, หลักสิบ, หลักหน่วย
+  posCounts: [number, number, number, number]; // votes out of 22 (or active) at หลักพัน, หลักร้อย, หลักสิบ, หลักหน่วย
+  top5PosCounts?: [number, number, number, number]; // votes from Top 5 active sources (0..5)
   uniqueSourcesCount: number; // out of 22 sources containing this digit anywhere
   totalVotes: number; // sum of posCounts
   isTopConsensusByPos: [boolean, boolean, boolean, boolean];
@@ -405,6 +493,14 @@ export interface AIPrediction4DResult {
   drawDateIso: string;
   dayOfWeek: string;
   superNumber4D: string;
+  focus2DAndWin6: Focus2DAndWin6Breakdown;
+  dynamicTop5Sources: DynamicTop5SourceSummary;
+  avoidDigitsByPosition: [
+    AvoidDigitPositionItem,
+    AvoidDigitPositionItem,
+    AvoidDigitPositionItem,
+    AvoidDigitPositionItem
+  ];
   sniperSets: Sniper4DSet[];
   win4Breakdown: Win4StrategyBreakdown;
   dualWindowMomentum: DualWindowMomentumSummary;
@@ -472,7 +568,10 @@ export interface ExtractedDrawCandidate {
 export interface TelegramConfig {
   isTelegramEnabled: boolean;
   scheduleMode?: 'per_lottery_offset' | 'fixed_time'; // per_lottery_offset = X minutes before each lottery's official draw time
-  minutesBeforeDraw?: number; // 30..180 mins before draw time when scheduleMode === 'per_lottery_offset'
+  minutesBeforeDraw?: number; // 30..180 mins global fallback when scheduleMode === 'per_lottery_offset'
+  minutesBeforeDrawByLottery?: Partial<Record<Lottery4DType, number>>; // Per-country lead minutes before draw
+  notifyTimeByLottery?: Partial<Record<Lottery4DType, string>>; // Optional per-country custom HH:MM alert time
+  scheduleTypeByLottery?: Partial<Record<Lottery4DType, 'offset' | 'custom_time'>>; // Per-country mode
   daysBeforeDraw: number; // Legacy global fallback: 0 (day of draw) to 3 days before
   daysBeforeDrawByLottery?: Partial<Record<Lottery4DType, number>>; // Per-lottery advance days (Thai/BAAC/GSB default to 1)
   notifyTime: string; // used when scheduleMode === 'fixed_time'
@@ -483,7 +582,9 @@ export interface TelegramConfig {
   disableNotification: boolean;
   includeSniperSets: boolean;
   includeDefensiveScaling: boolean;
+  includeRedPauseAlert?: boolean;
   includeBackups: boolean;
+  telegramWinMode?: 'win5_budget' | 'win6_standard';
   budgetSetsCount?: 1 | 3 | 4 | 5 | 12; // Default 3 sets (360 Baht)
   lotteryTypes: Lottery4DType[];
   lastNotifiedDraw?: string;

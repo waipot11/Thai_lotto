@@ -16,8 +16,8 @@ import {
 } from '../data/lottery4DDatabase';
 import {
   MAX_TELEGRAM_CHARS,
-  escapeTelegramHtml,
   formatTelegramSectionHtml,
+  sanitizeTelegramHtml,
   stripTelegramHtml
 } from '../utils/telegramFormat';
 import { copyTextSafely } from '../utils/clipboard';
@@ -40,7 +40,10 @@ import {
   Search,
   Pin,
   Bell,
-  Lock
+  Lock,
+  Code2,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 
 const TG_LOCAL_STORAGE_KEY = 'ai_lottery_4d_telegram_config_v1';
@@ -52,39 +55,64 @@ function decodeTelegramEntities(text: string): string {
     .replace(/&amp;/g, '&');
 }
 
-function renderSafeTelegramPreview(rawHtml: string): React.ReactNode[] {
-  const tokenRegex = /<(b|i|code|pre)>([\s\S]*?)<\/\1>/gi;
+function normalizePreviewHtmlInput(rawHtml: string): string {
+  return String(rawHtml || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div)>/gi, '\n')
+    .replace(/<(p|div)(?:\s+[^>]*)?>/gi, '');
+}
+
+function stripStrayPreviewTags(text: string): string {
+  return text.replace(/<\/?(b|strong|i|em|u|s|code|pre|br\s*\/?)>/gi, '');
+}
+
+function renderSafeTelegramPreview(rawHtml: string, isTopLevel = true): React.ReactNode[] {
+  const normalized = isTopLevel ? normalizePreviewHtmlInput(rawHtml) : rawHtml;
+  const tokenRegex = /<(b|strong|i|em|u|s|code|pre)>([\s\S]*?)<\/\1>/gi;
   const nodes: React.ReactNode[] = [];
   let cursor = 0;
   let match: RegExpExecArray | null;
   let keyIdx = 0;
 
-  while ((match = tokenRegex.exec(rawHtml)) !== null) {
+  while ((match = tokenRegex.exec(normalized)) !== null) {
     if (match.index > cursor) {
       nodes.push(
         <React.Fragment key={`txt-${keyIdx++}`}>
-          {decodeTelegramEntities(rawHtml.slice(cursor, match.index))}
+          {decodeTelegramEntities(stripStrayPreviewTags(normalized.slice(cursor, match.index)))}
         </React.Fragment>
       );
     }
     const tag = match[1].toLowerCase();
     const inner = match[2];
-    if (tag === 'b') {
+    if (tag === 'b' || tag === 'strong') {
       nodes.push(
         <strong key={`b-${keyIdx++}`} className="font-bold text-white">
-          {renderSafeTelegramPreview(inner)}
+          {renderSafeTelegramPreview(inner, false)}
         </strong>
       );
-    } else if (tag === 'i') {
+    } else if (tag === 'i' || tag === 'em') {
       nodes.push(
-        <em key={`i-${keyIdx++}`} className="italic text-slate-300">
-          {renderSafeTelegramPreview(inner)}
+        <em key={`i-${keyIdx++}`} className="italic text-slate-200">
+          {renderSafeTelegramPreview(inner, false)}
         </em>
+      );
+    } else if (tag === 'u') {
+      nodes.push(
+        <span key={`u-${keyIdx++}`} className="underline decoration-sky-400/70">
+          {renderSafeTelegramPreview(inner, false)}
+        </span>
+      );
+    } else if (tag === 's') {
+      nodes.push(
+        <span key={`s-${keyIdx++}`} className="line-through text-slate-400">
+          {renderSafeTelegramPreview(inner, false)}
+        </span>
       );
     } else if (tag === 'code') {
       nodes.push(
         <code key={`c-${keyIdx++}`} className="font-mono text-[11px] text-amber-300 break-all">
-          {decodeTelegramEntities(inner)}
+          {decodeTelegramEntities(stripStrayPreviewTags(inner))}
         </code>
       );
     } else if (tag === 'pre') {
@@ -93,21 +121,78 @@ function renderSafeTelegramPreview(rawHtml: string): React.ReactNode[] {
           key={`pre-${keyIdx++}`}
           className="my-1.5 px-2.5 py-2 rounded-lg bg-[#0e1621] border border-slate-700/80 font-mono text-[11px] leading-relaxed text-emerald-300 overflow-x-auto tabular-nums"
         >
-          {decodeTelegramEntities(inner)}
+          {decodeTelegramEntities(stripStrayPreviewTags(inner))}
         </pre>
       );
     }
     cursor = match.index + match[0].length;
   }
 
-  if (cursor < rawHtml.length) {
+  if (cursor < normalized.length) {
     nodes.push(
       <React.Fragment key={`tail-${keyIdx++}`}>
-        {decodeTelegramEntities(rawHtml.slice(cursor))}
+        {decodeTelegramEntities(stripStrayPreviewTags(normalized.slice(cursor)))}
       </React.Fragment>
     );
   }
   return nodes;
+}
+
+function buildGoogleAppsScriptCode(appOrigin: string): string {
+  const cleanOrigin = (appOrigin || 'https://your-app-domain.run.app').replace(/\/+$/, '');
+  return `/**
+ * Google Apps Script — ตั้งเวลาส่งแจ้งเตือนเข้า Telegram อัตโนมัติ 24 ชม. (แม้ปิดหน้าเว็บแล้ว)
+ * วิธีติดตั้ง:
+ * 1. เปิด https://script.google.com -> คลิก "โปรเจกต์ใหม่"
+ * 2. วางโค้ดนี้ทั้งหมดลงในไฟล์ Code.gs แล้วกด Ctrl+S (บันทึก)
+ * 3. เลือกฟังก์ชัน "installAutoTrigger10Min" ด้านบน แล้วกด "เรียกใช้" (อนุญาตสิทธิ์ 1 ครั้ง)
+ * 4. ระบบจะส่งแจ้งเตือนแยกทีละประเทศตามเวลาไทย (UTC+7) ของแต่ละหวยให้อัตโนมัติ
+ */
+
+const APP_URL = '${cleanOrigin}';
+const CRON_SECRET = ''; // (ตัวเลือกเสริม) ใส่ค่าเดียวกับ CRON_SECRET ใน AI Studio Secrets ถ้าตั้งไว้
+
+function triggerTelegramCron() {
+  const url = APP_URL + '/api/cron';
+  const headers = { 'Accept': 'application/json' };
+  if (CRON_SECRET) {
+    headers['Authorization'] = 'Bearer ' + CRON_SECRET;
+  }
+
+  const options = {
+    method: 'post',
+    headers: headers,
+    muteHttpExceptions: true
+  };
+
+  const response = UrlFetchApp.fetch(url, options);
+  const code = response.getResponseCode();
+  const body = response.getContentText();
+  Logger.log('HTTP ' + code + ': ' + body);
+
+  if (code >= 400) {
+    throw new Error('Cron API error (' + code + '): ' + body);
+  }
+}
+
+function installAutoTrigger10Min() {
+  // ลบ Trigger เดิมของฟังก์ชันนี้ก่อน เพื่อไม่ให้ทำงานซ้ำซ้อน
+  const triggers = ScriptApp.getProjectTriggers();
+  for (let i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === 'triggerTelegramCron') {
+      ScriptApp.deleteTrigger(triggers[i]);
+    }
+  }
+
+  // ตั้งเวลาให้ Google Cloud รันเช็กทุก 10 นาทีอัตโนมัติ (เลือกเปลี่ยนเป็น everyMinutes(5) ได้)
+  ScriptApp.newTrigger('triggerTelegramCron')
+    .timeBased()
+    .everyMinutes(10)
+    .create();
+
+  // ทดสอบเรียกครั้งแรกทันที
+  triggerTelegramCron();
+}`;
 }
 
 interface TelegramGroupViewProps {
@@ -127,6 +212,9 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
     isTelegramEnabled: true,
     scheduleMode: 'per_lottery_offset',
     minutesBeforeDraw: 60,
+    minutesBeforeDrawByLottery: {},
+    notifyTimeByLottery: {},
+    scheduleTypeByLottery: {},
     daysBeforeDraw: 0,
     daysBeforeDrawByLottery: { ...DEFAULT_DAYS_BEFORE_BY_LOTTERY },
     notifyTime: '15:00',
@@ -137,7 +225,9 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
     disableNotification: false,
     includeSniperSets: true,
     includeDefensiveScaling: true,
+    includeRedPauseAlert: true,
     includeBackups: true,
+    telegramWinMode: 'win6_standard',
     budgetSetsCount: 3,
     lotteryTypes: ['lao', 'malay', 'vietnam', 'thai', 'baac', 'gsb']
   });
@@ -145,6 +235,8 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
   const [useSimulatedMode, setUseSimulatedMode] = useState(true);
   const [showToken, setShowToken] = useState(false);
   const [isSending, setIsSending] = useState(false);
+  const [sendingLotteryId, setSendingLotteryId] = useState<Lottery4DType | null>(null);
+  const [sendProgressText, setSendProgressText] = useState<string | null>(null);
   const [isVerifying, setIsVerifying] = useState(false);
   const [botVerifyResult, setBotVerifyResult] = useState<{
     success: boolean;
@@ -162,11 +254,14 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
   } | null>(null);
   const [sendResult, setSendResult] = useState<{ success: boolean; message: string } | null>(null);
   const [copiedMsg, setCopiedMsg] = useState(false);
+  const [copiedGas, setCopiedGas] = useState(false);
+  const [showGasCode, setShowGasCode] = useState(false);
   const [copiedEnvKey, setCopiedEnvKey] = useState<string | null>(null);
   const [logs, setLogs] = useState<TelegramLog[]>([]);
   const [envStatus, setEnvStatus] = useState<TelegramEnvStatus | null>(null);
   const [isLoadingLogs, setIsLoadingLogs] = useState(false);
-  const [customMessage, setCustomMessage] = useState('');
+  const [activeComposerLottery, setActiveComposerLottery] = useState<Lottery4DType>(prediction.lotteryType);
+  const [customMessagesByLottery, setCustomMessagesByLottery] = useState<Partial<Record<Lottery4DType, string>>>({});
   const [adminSecret, setAdminSecret] = useState('');
   const [adminAuthorized, setAdminAuthorized] = useState(true);
   const [showAdminSecret, setShowAdminSecret] = useState(false);
@@ -215,56 +310,59 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
       ? config.lotteryTypes.filter((t) => validLotIds.has(t))
       : ['lao'];
 
-  const generatedMessage = useMemo(() => {
+  const generatedMessagesByLottery = useMemo(() => {
+    const winMode: 'win5_budget' | 'win6_standard' =
+      config.telegramWinMode === 'win5_budget' ? 'win5_budget' : 'win6_standard';
     const formatOpts = {
       includeSniperSets: config.includeSniperSets,
       includeDefensiveScaling: config.includeDefensiveScaling,
+      includeRedPauseAlert: config.includeRedPauseAlert !== false,
       includeBackups: config.includeBackups,
+      winMode,
       budgetSetsCount: config.budgetSetsCount ?? 3
     };
 
-    if (allPredictions && activeLotteryTypes.length > 1) {
-      const sections = activeLotteryTypes.map((t) => {
-        const pred = allPredictions[t] || prediction;
-        const meta = LOTTERY_4D_META_MAP[pred.lotteryType];
-        return formatTelegramSectionHtml(pred, meta, formatOpts);
-      });
-      return [
-        `<b>📣 แจ้งเตือนเลขเด็ด AI กลุ่ม Telegram (ครบ ${activeLotteryTypes.length} สลาก)</b>`,
-        `📊 สูตร Dual-Window 60/40 Pure Math · วิน 7 หลัก & Smart Trim Top 60`,
-        '',
-        sections.join('\n\n────────────────\n\n'),
-        '',
-        `<i>✨ บริหารพอร์ตตามสัญญาณไฟจราจรและเล่นกันทุนอย่างมีวินัยครับ</i>`
-      ].join('\n');
+    const map: Partial<Record<Lottery4DType, string>> = {};
+    for (const lot of LOTTERY_4D_LIST) {
+      const pred = allPredictions?.[lot.id] || (prediction.lotteryType === lot.id ? prediction : undefined);
+      if (!pred) continue;
+      const meta = LOTTERY_4D_META_MAP[pred.lotteryType];
+      map[lot.id] = formatTelegramSectionHtml(pred, meta, formatOpts);
     }
-
-    const targetPred =
-      allPredictions && activeLotteryTypes.length === 1
-        ? allPredictions[activeLotteryTypes[0]] || prediction
-        : prediction;
-    const targetMeta = LOTTERY_4D_META_MAP[targetPred.lotteryType];
-    const targetName = escapeTelegramHtml(targetPred.lotteryName || targetMeta.name);
-
-    return [
-      `<b>📣 แจ้งเตือนแนวทาง AI กลุ่ม Telegram [${targetName}]</b>`,
-      formatTelegramSectionHtml(targetPred, targetMeta, formatOpts),
-      '',
-      `<i>✨ สูตร Dual-Window 60/40 Pure Math · วิน 7 หลัก · บริหารพอร์ตอย่างมีวินัยครับ</i>`
-    ].join('\n');
+    return map;
   }, [
     prediction,
     allPredictions,
-    activeLotteryTypes,
     config.includeSniperSets,
     config.includeDefensiveScaling,
+    config.includeRedPauseAlert,
     config.includeBackups,
+    config.telegramWinMode,
     config.budgetSetsCount
   ]);
 
   useEffect(() => {
-    setCustomMessage(generatedMessage);
-  }, [generatedMessage]);
+    setCustomMessagesByLottery(generatedMessagesByLottery);
+  }, [generatedMessagesByLottery]);
+
+  useEffect(() => {
+    if (!activeLotteryTypes.includes(activeComposerLottery)) {
+      setActiveComposerLottery(activeLotteryTypes[0] || prediction.lotteryType);
+    }
+  }, [activeLotteryTypes, activeComposerLottery, prediction.lotteryType]);
+
+  const activeMessageText =
+    customMessagesByLottery[activeComposerLottery] ??
+    generatedMessagesByLottery[activeComposerLottery] ??
+    '';
+
+  const appsScriptCode = useMemo(() => {
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'https://your-app-domain.run.app';
+    return buildGoogleAppsScriptCode(origin);
+  }, []);
 
   const fetchConfigAndLogs = async (secretOverride?: string) => {
     setIsLoadingLogs(true);
@@ -297,6 +395,18 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
               ...DEFAULT_DAYS_BEFORE_BY_LOTTERY,
               ...(serverCfg?.daysBeforeDrawByLottery || {}),
               ...(localBackup.config.daysBeforeDrawByLottery || {})
+            },
+            minutesBeforeDrawByLottery: {
+              ...(serverCfg?.minutesBeforeDrawByLottery || {}),
+              ...(localBackup.config.minutesBeforeDrawByLottery || {})
+            },
+            notifyTimeByLottery: {
+              ...(serverCfg?.notifyTimeByLottery || {}),
+              ...(localBackup.config.notifyTimeByLottery || {})
+            },
+            scheduleTypeByLottery: {
+              ...(serverCfg?.scheduleTypeByLottery || {}),
+              ...(localBackup.config.scheduleTypeByLottery || {})
             }
           };
           setConfig(restored);
@@ -322,6 +432,15 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
             daysBeforeDrawByLottery: {
               ...DEFAULT_DAYS_BEFORE_BY_LOTTERY,
               ...(serverCfg.daysBeforeDrawByLottery || {})
+            },
+            minutesBeforeDrawByLottery: {
+              ...(serverCfg.minutesBeforeDrawByLottery || {})
+            },
+            notifyTimeByLottery: {
+              ...(serverCfg.notifyTimeByLottery || {})
+            },
+            scheduleTypeByLottery: {
+              ...(serverCfg.scheduleTypeByLottery || {})
             }
           };
           setConfig(merged);
@@ -473,9 +592,79 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
     }
   };
 
+  const dispatchSingleLotteryMessage = async (lotId: Lottery4DType, rawMessage: string) => {
+    const lotPred = allPredictions?.[lotId] || prediction;
+    const sanitized = sanitizeTelegramHtml(rawMessage);
+    const res = await fetch('/api/telegram/send', {
+      method: 'POST',
+      headers: buildAdminHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        botToken: config.botToken,
+        chatId: config.chatId,
+        messageThreadId: config.messageThreadId,
+        message: sanitized,
+        parseMode: 'HTML',
+        drawDate: `${LOTTERY_4D_META_MAP[lotId].shortName} ${lotPred.drawDate}`,
+        pinMessage: config.pinMessage,
+        disableNotification: config.disableNotification,
+        isSimulated: useSimulatedMode
+      })
+    });
+    const data = await res.json();
+    if (res.status === 401) {
+      setAdminAuthorized(false);
+    }
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || `ส่ง ${LOTTERY_4D_META_MAP[lotId].shortName} ไม่สำเร็จ`);
+    }
+    return data;
+  };
+
+  const handleSendSingleCountry = async (lotId: Lottery4DType) => {
+    setSendingLotteryId(lotId);
+    setSendResult(null);
+
+    if (hasUnsavedChanges) {
+      await persistConfig(config, useSimulatedMode, false);
+    }
+
+    const hasEffectiveToken = Boolean(config.botToken.trim() || envStatus?.hasBotToken);
+    const hasEffectiveChat = Boolean(config.chatId.trim() || envStatus?.hasChatId);
+
+    if (!useSimulatedMode && (!hasEffectiveToken || !hasEffectiveChat)) {
+      setSendResult({
+        success: false,
+        message: 'กรุณากรอก Bot Token และ Group Chat ID ให้ครบ (หรือตั้งค่าใน AI Studio Secrets) ก่อนส่งเข้ากลุ่มจริง'
+      });
+      setSendingLotteryId(null);
+      return;
+    }
+
+    const msg = customMessagesByLottery[lotId] ?? generatedMessagesByLottery[lotId] ?? '';
+    const lotName = LOTTERY_4D_META_MAP[lotId].shortName;
+    try {
+      await dispatchSingleLotteryMessage(lotId, msg);
+      setSendResult({
+        success: true,
+        message: useSimulatedMode
+          ? `ส่งทดสอบจำลองเฉพาะ "${lotName}" สำเร็จ (1 ประเทศ · ${msg.length.toLocaleString()} ตัวอักษร)`
+          : `ส่ง "${lotName}" เข้ากลุ่ม Telegram เรียบร้อยแล้ว! (${msg.length.toLocaleString()} ตัวอักษร)`
+      });
+      fetchConfigAndLogs();
+    } catch (err: any) {
+      setSendResult({
+        success: false,
+        message: `ส่ง "${lotName}" ไม่สำเร็จ: ${err?.message || 'Unknown error'}`
+      });
+    } finally {
+      setSendingLotteryId(null);
+    }
+  };
+
   const handleSendToGroup = async () => {
     setIsSending(true);
     setSendResult(null);
+    setSendProgressText(null);
 
     if (hasUnsavedChanges) {
       await persistConfig(config, useSimulatedMode, false);
@@ -493,55 +682,58 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
       return;
     }
 
-    try {
-      const res = await fetch('/api/telegram/send', {
-        method: 'POST',
-        headers: buildAdminHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({
-          botToken: config.botToken,
-          chatId: config.chatId,
-          messageThreadId: config.messageThreadId,
-          message: customMessage,
-          parseMode: 'HTML',
-          drawDate: prediction.drawDate,
-          pinMessage: config.pinMessage,
-          disableNotification: config.disableNotification,
-          isSimulated: useSimulatedMode
-        })
-      });
+    const targets = activeLotteryTypes.length > 0 ? activeLotteryTypes : [prediction.lotteryType];
+    const sentNames: string[] = [];
+    const failedItems: string[] = [];
 
-      const data = await res.json();
-      if (res.status === 401) {
-        setAdminAuthorized(false);
+    try {
+      for (let i = 0; i < targets.length; i++) {
+        const lotId = targets[i];
+        const shortName = LOTTERY_4D_META_MAP[lotId].shortName;
+        setSendProgressText(`กำลังส่ง ${i + 1}/${targets.length}: ${shortName}...`);
+        const msg = customMessagesByLottery[lotId] ?? generatedMessagesByLottery[lotId] ?? '';
+        if (!msg.trim()) continue;
+        try {
+          await dispatchSingleLotteryMessage(lotId, msg);
+          sentNames.push(shortName);
+          if (!useSimulatedMode && i < targets.length - 1) {
+            await new Promise((r) => setTimeout(r, 280));
+          }
+        } catch (err: any) {
+          failedItems.push(`${shortName} (${err?.message || 'error'})`);
+        }
       }
-      if (data.success) {
+
+      if (failedItems.length === 0) {
         setSendResult({
           success: true,
           message: useSimulatedMode
-            ? 'ส่งทดสอบในโหมดจำลองสำเร็จ และบันทึกประวัติเรียบร้อย'
-            : 'ส่งเลขเด็ดเข้ากลุ่ม Telegram เรียบร้อยแล้ว! สมาชิกในกลุ่มเห็นข้อความทันที'
+            ? `ทดสอบส่งจำลองแยกทีละประเทศครบ ${sentNames.length} ข้อความสำเร็จ (${sentNames.join(', ')})`
+            : `ส่งครบทั้ง ${sentNames.length} ประเทศเข้ากลุ่ม Telegram เรียบร้อยแล้ว! (แยก 1 ประเทศต่อ 1 ข้อความ: ${sentNames.join(', ')})`
         });
-        fetchConfigAndLogs();
       } else {
         setSendResult({
           success: false,
-          message: data.error || 'เกิดข้อผิดพลาดในการส่งข้อความเข้ากลุ่ม Telegram'
+          message: `ส่งสำเร็จ ${sentNames.length} ประเทศ · ไม่สำเร็จ ${failedItems.length} ประเทศ: ${failedItems.join('; ')}`
         });
       }
-    } catch (err: any) {
-      setSendResult({
-        success: false,
-        message: `ข้อผิดพลาดเครือข่าย: ${err.message}`
-      });
+      fetchConfigAndLogs();
     } finally {
+      setSendProgressText(null);
       setIsSending(false);
     }
   };
 
   const handleCopyMessage = async () => {
-    await copyTextSafely(stripTelegramHtml(customMessage));
+    await copyTextSafely(stripTelegramHtml(activeMessageText));
     setCopiedMsg(true);
     setTimeout(() => setCopiedMsg(false), 2000);
+  };
+
+  const handleCopyAppsScript = async () => {
+    await copyTextSafely(appsScriptCode);
+    setCopiedGas(true);
+    setTimeout(() => setCopiedGas(false), 2500);
   };
 
   const handleCopyEnvKey = async (keyName: string) => {
@@ -594,10 +786,10 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
               </span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-white">
-              ส่ง Super Number 4D เข้ากลุ่ม Telegram ทันที & อัตโนมัติ
+              ส่งชุดเลขเด่น 2 ตัว &amp; วิน 6 หลัก เข้ากลุ่ม Telegram ทันที &amp; อัตโนมัติ
             </h2>
             <p className="text-slate-300 text-sm mt-1">
-              ไทย/ธ.ก.ส./ออมสิน แจ้งเตือนล่วงหน้าก่อนหวยออก 1 วัน (ธ.ก.ส./ออมสิน 09:30 น. · ไทย 15:00 น.) ส่วนลาว/มาเลย์/ฮานอย แจ้งเตือนวันหวยออก พร้อม Auto-Fetch ตรวจผลอัตโนมัติ
+              คัด Dynamic Top 5/22 แหล่ง (7 งวดล่าสุด) + เลขดับ 4 หลัก · ไทย/ธ.ก.ส./ออมสิน ส่งก่อนหวยออก 1 วัน ส่วนลาว/มาเลย์/ฮานอย ส่งวันหวยออก
             </p>
           </div>
 
@@ -732,42 +924,161 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
           </div>
         </div>
 
-        {/* 6-Lottery Timetable Strip */}
+        {/* Interactive Per-Country Auto-Schedule Control Grid */}
         <div className="rounded-2xl bg-slate-950/70 border border-slate-800 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-semibold text-slate-200">
-              ตารางเวลาส่งแจ้งเตือนอัตโนมัติทั้ง 6 สลาก (เวลาประเทศไทย UTC+7)
+              ตั้งเวลาส่งแจ้งเตือนอัตโนมัติแยกตามรอบเวลาออกรางวัลของแต่ละประเทศ (เวลาประเทศไทย UTC+7)
             </span>
             <span className="text-[11px] text-slate-400">
-              Endpoint สำหรับ External Cron (แนะนำทุก 15 นาที):{' '}
+              ส่งป้ายเตือนอัตโนมัติหากพอร์ตเป็นสีแดง · Cron Endpoint:{' '}
               <code className="text-sky-300 font-mono">/api/cron</code>
             </span>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs tabular-nums">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs tabular-nums">
             {LOTTERY_4D_LIST.map((lot) => {
-              const alertTimeStr =
-                scheduleMode === 'per_lottery_offset'
-                  ? formatMinutesToTime(lot.drawTimeMinutes - leadMinutes)
-                  : config.notifyTime;
               const effectiveDays = getEffectiveDaysBeforeDraw(lot.id, config.daysBeforeDrawByLottery);
+              const lotSchedType = config.scheduleTypeByLottery?.[lot.id] || 'offset';
+              const lotLeadMins = config.minutesBeforeDrawByLottery?.[lot.id] ?? leadMinutes;
+              const defaultOffsetTime = formatMinutesToTime(lot.drawTimeMinutes - lotLeadMins);
+              const lotCustomTime = config.notifyTimeByLottery?.[lot.id] || defaultOffsetTime;
+              const alertTimeStr =
+                scheduleMode === 'fixed_time'
+                  ? config.notifyTime
+                  : lotSchedType === 'custom_time'
+                    ? lotCustomTime
+                    : defaultOffsetTime;
               const isEnabled = activeLotteryTypes.includes(lot.id);
+              const lotCb = (allPredictions?.[lot.id] || (prediction.lotteryType === lot.id ? prediction : undefined))
+                ?.circuitBreaker;
+              const lotIsRed = lotCb?.status === 'red_pause';
+              const lotIsYellow = lotCb?.status === 'yellow_nearmiss';
+
               return (
                 <div
                   key={lot.id}
-                  className={`rounded-xl border px-3 py-2 space-y-1 ${
+                  className={`rounded-xl border p-3.5 space-y-2.5 ${
                     isEnabled
-                      ? 'bg-slate-900/90 border-slate-700'
-                      : 'bg-slate-950/50 border-slate-800/60 opacity-50'
+                      ? lotIsRed
+                        ? 'bg-rose-950/20 border-rose-500/45'
+                        : 'bg-slate-900/90 border-slate-700'
+                      : 'bg-slate-950/50 border-slate-800/60 opacity-55'
                   }`}
                 >
-                  <div className="font-semibold text-white truncate">{lot.shortName}</div>
-                  <div className="text-[11px] text-slate-400 font-mono">ออก {lot.drawTimeLabel}</div>
-                  <div className="text-[11px] text-sky-300 font-mono font-bold">
-                    {effectiveDays > 0 ? `ก่อน ${effectiveDays} วัน · ` : 'วันออก · '}
-                    {alertTimeStr} น.
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-white truncate">
+                        {lot.shortName}{' '}
+                        <span className="text-[11px] font-normal text-slate-400">({lot.countryName})</span>
+                      </div>
+                      <div className="text-[11px] text-slate-400 font-mono">
+                        ออก {lot.drawTimeLabel} · ดึงผล {lot.autoFetchTimeLabel}
+                      </div>
+                    </div>
+                    {lotCb && (
+                      <span
+                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border shrink-0 ${
+                          lotIsRed
+                            ? 'bg-rose-500/15 border-rose-500/45 text-rose-300'
+                            : lotIsYellow
+                              ? 'bg-amber-500/15 border-amber-500/45 text-amber-300'
+                              : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                        }`}
+                      >
+                        {lotIsRed ? 'สีแดง · เตือนงดลงทุน' : lotIsYellow ? 'สีเหลือง' : 'สีเขียว ปกติ'}
+                      </span>
+                    )}
                   </div>
-                  <div className="text-[10px] text-emerald-400 font-mono">
-                    ดึงผล {lot.autoFetchTimeLabel}
+
+                  {scheduleMode === 'per_lottery_offset' ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        aria-label={`วันแจ้งเตือน ${lot.shortName}`}
+                        value={effectiveDays}
+                        onChange={(e) =>
+                          handleSaveConfig({
+                            daysBeforeDrawByLottery: {
+                              ...DEFAULT_DAYS_BEFORE_BY_LOTTERY,
+                              ...(config.daysBeforeDrawByLottery || {}),
+                              [lot.id]: Number(e.target.value)
+                            }
+                          })
+                        }
+                        className="bg-slate-950 border border-slate-700 text-slate-200 rounded-lg px-2 py-1.5 text-[11px] font-medium focus:outline-none focus:border-sky-400"
+                      >
+                        <option value={0}>วันหวยออก</option>
+                        <option value={1}>ก่อนออก 1 วัน</option>
+                        <option value={2}>ก่อนออก 2 วัน</option>
+                      </select>
+
+                      {lotSchedType === 'custom_time' ? (
+                        <input
+                          type="time"
+                          aria-label={`เวลาแจ้งเตือน ${lot.shortName}`}
+                          value={lotCustomTime}
+                          onChange={(e) =>
+                            handleSaveConfig({
+                              notifyTimeByLottery: {
+                                ...(config.notifyTimeByLottery || {}),
+                                [lot.id]: e.target.value
+                              }
+                            })
+                          }
+                          className="bg-slate-950 border border-sky-500/50 text-sky-300 rounded-lg px-2 py-1.5 text-[11px] font-mono font-semibold focus:outline-none focus:border-sky-400"
+                        />
+                      ) : (
+                        <select
+                          aria-label={`เวลาล่วงหน้า ${lot.shortName}`}
+                          value={lotLeadMins}
+                          onChange={(e) =>
+                            handleSaveConfig({
+                              minutesBeforeDrawByLottery: {
+                                ...(config.minutesBeforeDrawByLottery || {}),
+                                [lot.id]: Number(e.target.value)
+                              }
+                            })
+                          }
+                          className="bg-slate-950 border border-slate-700 text-sky-300 rounded-lg px-2 py-1.5 text-[11px] font-medium focus:outline-none focus:border-sky-400"
+                        >
+                          <option value={30}>ก่อนออก 30 นาที</option>
+                          <option value={60}>ก่อนออก 1 ชม.</option>
+                          <option value={90}>ก่อนออก 1.5 ชม.</option>
+                          <option value={120}>ก่อนออก 2 ชม.</option>
+                          <option value={180}>ก่อนออก 3 ชม.</option>
+                        </select>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-amber-300 font-mono">
+                      ส่งรวมเวลาเดียว: {config.notifyTime} น.
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/80 text-[11px]">
+                    <span className="text-sky-300 font-mono font-bold">
+                      ส่งอัตโนมัติ: {effectiveDays > 0 ? `ก่อน ${effectiveDays} วัน · ` : 'วันออก · '}
+                      {alertTimeStr} น.
+                    </span>
+                    {scheduleMode === 'per_lottery_offset' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleSaveConfig({
+                            scheduleTypeByLottery: {
+                              ...(config.scheduleTypeByLottery || {}),
+                              [lot.id]: lotSchedType === 'custom_time' ? 'offset' : 'custom_time'
+                            },
+                            notifyTimeByLottery: {
+                              ...(config.notifyTimeByLottery || {}),
+                              [lot.id]: lotCustomTime
+                            }
+                          })
+                        }
+                        className="text-[10px] text-slate-400 hover:text-sky-300 underline cursor-pointer whitespace-nowrap"
+                      >
+                        {lotSchedType === 'custom_time' ? 'ใช้นาทีก่อนออก' : 'ระบุเวลาเอง'}
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -1230,28 +1541,39 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
           <div className="rounded-2xl bg-slate-900/70 border border-slate-800 p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
               <div>
-                <h3 className="text-base font-bold text-white">รูปแบบข้อความสำหรับสมาชิกกลุ่ม Telegram</h3>
+                <h3 className="text-base font-bold text-white">
+                  รูปแบบข้อความสำหรับสมาชิกกลุ่ม Telegram (แยกส่ง 1 ประเทศ = 1 ข้อความ)
+                </h3>
                 <p className="text-[11px] text-slate-400 font-mono tabular-nums mt-0.5">
-                  HTML Mode ·{' '}
-                  <span className={customMessage.length > MAX_TELEGRAM_CHARS ? 'text-amber-300 font-semibold' : 'text-slate-300'}>
-                    {customMessage.length.toLocaleString()} / {MAX_TELEGRAM_CHARS.toLocaleString()} ตัวอักษร
+                  HTML Mode · {LOTTERY_4D_META_MAP[activeComposerLottery].shortName}:{' '}
+                  <span
+                    className={
+                      activeMessageText.length > MAX_TELEGRAM_CHARS
+                        ? 'text-amber-300 font-semibold'
+                        : 'text-emerald-300 font-semibold'
+                    }
+                  >
+                    {activeMessageText.length.toLocaleString()} / {MAX_TELEGRAM_CHARS.toLocaleString()} ตัวอักษร
                   </span>
-                  {customMessage.length > MAX_TELEGRAM_CHARS && ' (เกิน 4,096 — ระบบแบ่งส่งอัตโนมัติ)'}
+                  {activeMessageText.length <= MAX_TELEGRAM_CHARS
+                    ? ` (ปลอดภัย ไม่เกิน 4,096 · ส่งทั้งหมด ${activeLotteryTypes.length} ข้อความ)`
+                    : ' (เกิน 4,096 — ระบบจะแบ่งส่วนให้อัตโนมัติ)'}
                 </p>
               </div>
               <button
+                type="button"
                 onClick={handleCopyMessage}
                 className="text-xs text-sky-300 hover:text-white flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {copiedMsg ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedMsg ? 'คัดลอกแล้ว' : 'คัดลอกข้อความ'}</span>
+                <span>{copiedMsg ? 'คัดลอกแล้ว' : `คัดลอก (${LOTTERY_4D_META_MAP[activeComposerLottery].shortName})`}</span>
               </button>
             </div>
 
             {/* Lottery Types Selection for Telegram Group */}
             <div className="space-y-2">
               <div className="text-xs font-semibold text-slate-300">
-                เลือกหวยชุด 4 ประเทศที่จะส่งเข้ากลุ่ม:
+                เลือกหวยชุด 4 ประเทศที่จะส่งเข้ากลุ่ม (ส่งวนลูปทีละ 1 ประเทศ/ข้อความ):
               </div>
               <div className="flex flex-wrap gap-2.5 text-xs">
                 {LOTTERY_4D_LIST.map((lot) => {
@@ -1284,27 +1606,42 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
               </div>
             </div>
 
-            {/* Budget Sets Count Selector for Telegram Message */}
+            {/* Win-5 Budget vs Win-6 Standard Selector */}
             <div className="space-y-2">
               <div className="text-xs font-semibold text-slate-300">
-                จำนวนชุด Diverse Sniper 4D ที่ส่งเข้ากลุ่ม (Budget Mode):
+                เลือกชุดจัดเต็มหรือชุดประหยัดทุน:
               </div>
-              <div className="flex flex-wrap gap-2 text-xs tabular-nums">
-                {([1, 3, 4, 5, 12] as const).map((cnt) => {
-                  const activeCnt = config.budgetSetsCount ?? 3;
-                  const isSelected = activeCnt === cnt;
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                {[
+                  {
+                    id: 'win5_budget' as const,
+                    title: 'โหมดประหยัดทุน: วิน 5 หลัก (16 หาง / โต๊ด 10 ชุด)',
+                    desc: 'ตัดเลขสถิติต่ำสุด 1 ตัวออก เหลือโต๊ด 10 ชุด & 2 ตัวคัดเน้น 16 หาง'
+                  },
+                  {
+                    id: 'win6_standard' as const,
+                    title: 'โหมดมาตรฐาน: วิน 6 หลัก (30 หาง / โต๊ด 20 ชุด)',
+                    desc: 'จัดเต็มเลขวิน 6 หลัก ครบโต๊ด 20 ชุด & 2 ตัว 15 คู่ (30 หาง)'
+                  }
+                ].map((opt) => {
+                  const currentWinMode =
+                    config.telegramWinMode === 'win5_budget' ? 'win5_budget' : 'win6_standard';
+                  const isSelected = currentWinMode === opt.id;
                   return (
                     <button
-                      key={cnt}
+                      key={opt.id}
                       type="button"
-                      onClick={() => handleSaveConfig({ budgetSetsCount: cnt })}
-                      className={`px-3 py-1.5 rounded-lg border font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      onClick={() => handleSaveConfig({ telegramWinMode: opt.id })}
+                      className={`text-left px-3.5 py-2.5 rounded-xl border transition-colors cursor-pointer ${
                         isSelected
-                          ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
-                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                          ? opt.id === 'win5_budget'
+                            ? 'bg-amber-500/15 border-amber-400 text-amber-200'
+                            : 'bg-emerald-500/15 border-emerald-400 text-emerald-200'
+                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700'
                       }`}
                     >
-                      {cnt} ชุด ({(cnt * 120).toLocaleString()} บ.{cnt === 3 ? ' · ค่าเริ่มต้น' : ''})
+                      <div className="font-bold">{opt.title}</div>
+                      <div className="text-[11px] opacity-80 mt-0.5">{opt.desc}</div>
                     </button>
                   );
                 })}
@@ -1313,21 +1650,27 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
 
             <div className="flex flex-wrap gap-3 text-xs">
               {[
-                { key: 'includeSniperSets', label: 'ใส่ชุด Diverse Sniper (ตามงบที่เลือก) & Hot Outlier' },
-                { key: 'includeBackups', label: 'ใส่วิน 7 หลัก (35 โต๊ด · 15 เบิ้ล · Smart Trim 60) & 2 ตัวท้าย' },
-                { key: 'includeDefensiveScaling', label: 'ใส่สัญญาณ Defensive Scaling & งบแนะนำ' }
+                { key: 'includeSniperSets', label: 'ใส่ชุดเน้นติดดาว 5 คู่ & เลขดับ 4 หลัก' },
+                { key: 'includeBackups', label: 'ใส่ชุด 2 ตัววิน · คัดเน้น & ชุดกันเบิ้ล' },
+                { key: 'includeDefensiveScaling', label: 'ใส่สถานะพอร์ต & แผนการเดินเงิน' },
+                { key: 'includeRedPauseAlert', label: 'ส่งป้ายเตือนอัตโนมัติหากสถานะพอร์ตเป็นสีแดง' }
               ].map((opt) => {
-                const checked = Boolean(config[opt.key as keyof TelegramConfig]);
+                const rawVal = config[opt.key as keyof TelegramConfig];
+                const checked = opt.key === 'includeRedPauseAlert' ? rawVal !== false : Boolean(rawVal);
                 return (
                   <label
                     key={opt.key}
-                    className="flex items-center gap-2 bg-slate-950 border border-slate-800 px-3 py-1.5 rounded-lg cursor-pointer text-slate-300 hover:border-sky-500/40"
+                    className={`flex items-center gap-2 border px-3 py-1.5 rounded-lg cursor-pointer ${
+                      opt.key === 'includeRedPauseAlert'
+                        ? 'bg-rose-950/25 border-rose-500/40 text-rose-200 hover:border-rose-400'
+                        : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-sky-500/40'
+                    }`}
                   >
                     <input
                       type="checkbox"
                       checked={checked}
                       onChange={(e) => handleSaveConfig({ [opt.key]: e.target.checked })}
-                      className="accent-sky-500"
+                      className={opt.key === 'includeRedPauseAlert' ? 'accent-rose-500' : 'accent-sky-500'}
                     />
                     <span>{opt.label}</span>
                   </label>
@@ -1335,10 +1678,54 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
               })}
             </div>
 
+            {/* Per-Country Editor Switcher */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-slate-300">แก้ไขข้อความรายประเทศ:</span>
+                <span className="text-[11px] text-slate-400">
+                  ใช้ \n สำหรับขึ้นบรรทัดใหม่ (ระบบแปลงแท็ก &lt;br&gt; เป็น \n อัตโนมัติ)
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {activeLotteryTypes.map((lotId) => {
+                  const lot = LOTTERY_4D_META_MAP[lotId];
+                  const msgLen = (
+                    customMessagesByLottery[lotId] ??
+                    generatedMessagesByLottery[lotId] ??
+                    ''
+                  ).length;
+                  const isActive = activeComposerLottery === lotId;
+                  return (
+                    <button
+                      key={lotId}
+                      type="button"
+                      onClick={() => setActiveComposerLottery(lotId)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer flex items-center gap-1.5 tabular-nums ${
+                        isActive
+                          ? 'bg-sky-500 text-slate-950 border-sky-400'
+                          : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-600'
+                      }`}
+                    >
+                      <span>{lot.shortName}</span>
+                      <span className={`text-[10px] ${isActive ? 'text-slate-900' : 'text-slate-500'}`}>
+                        ({msgLen.toLocaleString()})
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <textarea
               rows={10}
-              value={customMessage}
-              onChange={(e) => setCustomMessage(e.target.value)}
+              value={activeMessageText}
+              onChange={(e) => {
+                const nextVal = e.target.value.replace(/<br\s*\/?>/gi, '\n');
+                setCustomMessagesByLottery((prev) => ({
+                  ...prev,
+                  [activeComposerLottery]: nextVal
+                }));
+              }}
               className="w-full bg-slate-950 border border-slate-800 rounded-xl p-4 text-sm text-slate-200 leading-relaxed focus:outline-none focus:border-sky-400 font-['Prompt',sans-serif]"
             />
 
@@ -1361,83 +1748,206 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <button
-                onClick={() => setCustomMessage(generatedMessage)}
-                className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                type="button"
+                onClick={() => setCustomMessagesByLottery(generatedMessagesByLottery)}
+                className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>รีเซ็ตข้อความตามผลงวดล่าสุด</span>
               </button>
 
               <button
+                type="button"
                 onClick={handleSendToGroup}
-                disabled={isSending}
-                className="px-6 py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm flex items-center gap-2 transition-colors disabled:opacity-50 whitespace-nowrap"
+                disabled={isSending || sendingLotteryId !== null}
+                className="px-6 py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm flex items-center gap-2 transition-colors disabled:opacity-50 whitespace-nowrap cursor-pointer"
               >
                 <Send className="w-4 h-4" />
                 <span>
                   {isSending
-                    ? 'กำลังส่งเข้ากลุ่ม Telegram...'
+                    ? sendProgressText || 'กำลังทยอยส่งทีละประเทศ...'
                     : useSimulatedMode
-                      ? 'ทดสอบส่งจำลอง (Sandbox)'
-                      : 'ส่งข้อความเข้ากลุ่ม Telegram ทันที'}
+                      ? `ทดสอบส่งจำลอง (${activeLotteryTypes.length} ประเทศ)`
+                      : `ส่งข้อความเข้ากลุ่ม Telegram ทันที (${activeLotteryTypes.length} ประเทศ)`}
                 </span>
               </button>
             </div>
           </div>
+
+          {/* Google Apps Script Cloud Auto-Scheduler Card */}
+          <div className="rounded-2xl bg-slate-900/70 border border-indigo-500/30 p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  <Code2 className="w-4 h-4 text-indigo-400" />
+                  <span>ตั้งเวลาส่งอัตโนมัติบน Google Cloud (Google Apps Script)</span>
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  นำไปวางใน Google Apps Script เพื่อให้ระบบยิงแจ้งเตือนเข้า Telegram ตามเวลาของแต่ละประเทศแม้ปิดหน้าเว็บนี้ไปแล้ว
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowGasCode((prev) => !prev)}
+                  className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  {showGasCode ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  <span>{showGasCode ? 'ซ่อนโค้ด' : 'ดูโค้ด'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyAppsScript}
+                  className="px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shadow-md shadow-indigo-500/20"
+                >
+                  {copiedGas ? <Check className="w-4 h-4 text-emerald-200" /> : <Copy className="w-4 h-4" />}
+                  <span>{copiedGas ? 'คัดลอกโค้ด Apps Script แล้ว!' : 'คัดลอกโค้ด Google Apps Script'}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs text-slate-300">
+              <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-3">
+                <div className="font-bold text-indigo-300 mb-0.5">1. เปิด Google Apps Script</div>
+                <div className="text-[11px] text-slate-400">
+                  เข้า <code className="text-sky-300">script.google.com</code> → สร้าง New Project → วางโค้ดลงใน <code className="text-slate-200">Code.gs</code>
+                </div>
+              </div>
+              <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-3">
+                <div className="font-bold text-indigo-300 mb-0.5">2. ตั้ง Trigger 1 คลิก</div>
+                <div className="text-[11px] text-slate-400">
+                  เลือกฟังก์ชัน <code className="text-amber-300">installAutoTrigger10Min</code> แล้วกด Run เพื่ออนุญาตสิทธิ์ 1 ครั้ง
+                </div>
+              </div>
+              <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-3">
+                <div className="font-bold text-indigo-300 mb-0.5">3. ทำงานอัตโนมัติ 24 ชม.</div>
+                <div className="text-[11px] text-slate-400">
+                  Google Cloud จะเรียก <code className="text-emerald-300">/api/cron</code> ทุก 10 นาที และแยกส่งทีละประเทศให้เอง
+                </div>
+              </div>
+            </div>
+
+            {showGasCode && (
+              <pre className="rounded-xl bg-slate-950 border border-slate-800 p-4 text-[11px] leading-relaxed text-emerald-300 font-mono overflow-x-auto max-h-72">
+                {appsScriptCode}
+              </pre>
+            )}
+          </div>
         </div>
 
-        {/* Right Column (5 cols): Telegram Group Preview + Logs */}
+        {/* Right Column (5 cols): Per-Country Telegram Group Previews + Logs */}
         <div className="lg:col-span-5 space-y-6">
-          {/* Telegram Mobile Group Preview */}
+          {/* Per-Country Telegram Mobile Group Previews */}
           <div className="rounded-2xl bg-slate-900/70 border border-slate-800 p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h3 className="text-sm font-bold text-white">ตัวอย่างข้อความในกลุ่ม Telegram</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-white">
+                  ตัวอย่างข้อความในกลุ่ม Telegram ({activeLotteryTypes.length} ประเทศ)
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  แสดงผลการจัดหน้าจริง (ซ่อนแท็ก HTML) · กดส่งเฉพาะประเทศที่ต้องการได้ทันที
+                </p>
+              </div>
               <span className="text-[11px] text-sky-400 font-medium">
-                {selectedDaysBeforeDraw === 0
-                  ? 'แจ้งเตือนวันหวยออก'
-                  : `ก่อนหวยออก ${selectedDaysBeforeDraw} วัน`}
+                1 ประเทศ / 1 ข้อความ
               </span>
             </div>
 
-            <div className="rounded-2xl overflow-hidden border border-slate-700 bg-[#0e1621] shadow-inner">
-              {/* Telegram Group Header */}
-              <div className="bg-[#17212b] px-4 py-3 flex items-center justify-between text-white border-b border-slate-800/80">
-                <div>
-                  <div className="text-xs font-bold">กลุ่ม VIP เลขเด็ด AI แม่นยำ</div>
-                  <div className="text-[10px] text-sky-400">
-                    {scheduleMode === 'per_lottery_offset'
-                      ? `bot · แจ้งเตือนก่อนหวยออก ${leadMinutes} นาที`
-                      : `bot · Auto Alert ${config.notifyTime} น.`}
-                  </div>
-                </div>
-                {config.pinMessage && (
-                  <span className="text-[10px] text-amber-300 flex items-center gap-1">
-                    <Pin className="w-3 h-3" />
-                    <span>Pinned</span>
-                  </span>
-                )}
-              </div>
+            <div className="space-y-4 max-h-[820px] overflow-y-auto pr-1">
+              {activeLotteryTypes.map((lotId) => {
+                const lotMeta = LOTTERY_4D_META_MAP[lotId];
+                const lotPred = allPredictions?.[lotId] || prediction;
+                const lotMsg =
+                  customMessagesByLottery[lotId] ??
+                  generatedMessagesByLottery[lotId] ??
+                  '';
+                const effectiveDays = getEffectiveDaysBeforeDraw(lotId, config.daysBeforeDrawByLottery);
+                const lotSchedType = config.scheduleTypeByLottery?.[lotId] || 'offset';
+                const lotLeadMins = config.minutesBeforeDrawByLottery?.[lotId] ?? leadMinutes;
+                const defaultOffsetTime = formatMinutesToTime(lotMeta.drawTimeMinutes - lotLeadMins);
+                const alertTimeStr =
+                  scheduleMode === 'fixed_time'
+                    ? config.notifyTime
+                    : lotSchedType === 'custom_time'
+                      ? config.notifyTimeByLottery?.[lotId] || defaultOffsetTime
+                      : defaultOffsetTime;
+                const isSendingThis = sendingLotteryId === lotId;
+                const isEditingThis = activeComposerLottery === lotId;
 
-              {/* Telegram Chat Body */}
-              <div className="p-4 space-y-3 min-h-[300px]">
-                <div className="text-center">
-                  <span className="bg-[#182533] text-slate-300 text-[10px] px-2.5 py-0.5 rounded-full">
-                    {computedNotifyDateStr}
-                  </span>
-                </div>
+                return (
+                  <div
+                    key={lotId}
+                    className={`rounded-2xl overflow-hidden border bg-[#0e1621] shadow-inner transition-colors ${
+                      isEditingThis ? 'border-sky-400/70' : 'border-slate-700'
+                    }`}
+                  >
+                    {/* Telegram Group Box Header + Per-Country Send Button */}
+                    <div className="bg-[#17212b] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-white border-b border-slate-800/80">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-bold">{lotMeta.shortName}</span>
+                          <span
+                            className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded ${
+                              lotMsg.length > MAX_TELEGRAM_CHARS
+                                ? 'bg-amber-500/20 text-amber-300'
+                                : 'bg-emerald-500/15 text-emerald-300'
+                            }`}
+                          >
+                            {lotMsg.length.toLocaleString()} / {MAX_TELEGRAM_CHARS.toLocaleString()}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-sky-400 font-mono">
+                          {effectiveDays > 0 ? `ส่งก่อน ${effectiveDays} วัน` : 'ส่งวันหวยออก'} · {alertTimeStr} น.
+                        </div>
+                      </div>
 
-                <div className="flex items-start gap-2.5">
-                  <div className="w-8 h-8 rounded-full bg-sky-500 text-slate-950 font-black text-xs flex items-center justify-center shrink-0">
-                    TG
-                  </div>
-                  <div className="bg-[#182533] text-slate-100 border border-slate-700/60 rounded-2xl rounded-tl-none px-4 py-3 text-xs leading-relaxed whitespace-pre-wrap shadow-sm max-w-[92%] break-words">
-                    <div className="text-[11px] font-bold text-sky-400 mb-1">
-                      {botVerifyResult?.firstName || 'AI หวยแม่นยำ Bot'}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setActiveComposerLottery(lotId)}
+                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                            isEditingThis
+                              ? 'bg-slate-700 text-sky-300'
+                              : 'bg-slate-800/90 hover:bg-slate-700 text-slate-300'
+                          }`}
+                        >
+                          แก้ไข
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSendSingleCountry(lotId)}
+                          disabled={isSending || sendingLotteryId !== null}
+                          className="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-[11px] flex items-center gap-1 transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                        >
+                          <Send className="w-3 h-3" />
+                          <span>{isSendingThis ? 'กำลังส่ง...' : 'ส่งเฉพาะประเทศนี้'}</span>
+                        </button>
+                      </div>
                     </div>
-                    {renderSafeTelegramPreview(customMessage)}
+
+                    {/* Telegram Chat Body (Formatted Preview, HTML tags hidden) */}
+                    <div className="p-3.5 space-y-2.5">
+                      <div className="text-center">
+                        <span className="bg-[#182533] text-slate-300 text-[10px] px-2.5 py-0.5 rounded-full">
+                          งวด {lotPred.drawDate}
+                        </span>
+                      </div>
+
+                      <div className="flex items-start gap-2">
+                        <div className="w-7 h-7 rounded-full bg-sky-500 text-slate-950 font-black text-[10px] flex items-center justify-center shrink-0">
+                          TG
+                        </div>
+                        <div className="bg-[#182533] text-slate-100 border border-slate-700/60 rounded-2xl rounded-tl-none px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap shadow-sm max-w-[92%] break-words">
+                          <div className="text-[11px] font-bold text-sky-400 mb-1">
+                            {botVerifyResult?.firstName || 'AI หวยแม่นยำ Bot'}
+                          </div>
+                          {renderSafeTelegramPreview(lotMsg)}
+                        </div>
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
+                );
+              })}
             </div>
           </div>
 

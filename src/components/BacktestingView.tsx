@@ -17,12 +17,15 @@ import {
   Search,
   BarChart3,
   CheckCircle2,
-  PauseCircle
+  PauseCircle,
+  RefreshCw
 } from 'lucide-react';
 
 interface BacktestingViewProps {
   draws: LotteryDraw4D[];
   lotteryType: Lottery4DType;
+  recalcVersion?: number;
+  onRecalculateAll?: () => Promise<void> | void;
   onNavigateToIngest?: () => void;
 }
 
@@ -31,19 +34,41 @@ type AuditFilter = 'all' | 'win' | 'nearmiss' | 'cold' | 'defensive';
 export const BacktestingView: React.FC<BacktestingViewProps> = ({
   draws,
   lotteryType,
+  recalcVersion = 0,
+  onRecalculateAll,
   onNavigateToIngest
 }) => {
   const meta = LOTTERY_4D_META_MAP[lotteryType];
   const [windowSize, setWindowSize] = useState<number>(200);
   const [filterMode, setFilterMode] = useState<AuditFilter>('all');
   const [searchTerm, setSearchTerm] = useState('');
+  const [localRecalcSeed, setLocalRecalcSeed] = useState(0);
+  const [isRecalculating, setIsRecalculating] = useState(false);
+  const [recalcDoneText, setRecalcDoneText] = useState<string | null>(null);
 
   const report = useMemo(
     () => evaluateMultiRegimeBacktest(draws, lotteryType, windowSize),
-    [draws, lotteryType, windowSize]
+    [draws, lotteryType, windowSize, recalcVersion, localRecalcSeed]
   );
 
   const cb = report.circuitBreaker;
+
+  const handleRecalcClick = async () => {
+    setIsRecalculating(true);
+    setRecalcDoneText(null);
+    try {
+      if (onRecalculateAll) {
+        await onRecalculateAll();
+      }
+      setLocalRecalcSeed((s) => s + 1);
+      setRecalcDoneText(
+        `คำนวณสถิติย้อนหลัง ${report.totalEvaluated} งวดใหม่เรียบร้อยแล้ว (เกณฑ์ 2 ตัวบน-ล่าง / 3 ตัวโต๊ด วิน 6 หลัก)`
+      );
+      setTimeout(() => setRecalcDoneText(null), 5000);
+    } finally {
+      setIsRecalculating(false);
+    }
+  };
 
   const filteredRows = useMemo<Backtest4DAuditRow[]>(() => {
     return report.auditRows.filter((row) => {
@@ -158,6 +183,15 @@ export const BacktestingView: React.FC<BacktestingViewProps> = ({
               {w} งวดล่าสุด
             </button>
           ))}
+          <button
+            type="button"
+            onClick={handleRecalcClick}
+            disabled={isRecalculating}
+            className="px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isRecalculating ? 'animate-spin' : ''}`} />
+            <span>{isRecalculating ? 'กำลังคำนวณ...' : 'คำนวณสถิติย้อนหลังใหม่ทั้งหมด'}</span>
+          </button>
           {onNavigateToIngest && (
             <button
               type="button"
@@ -170,26 +204,39 @@ export const BacktestingView: React.FC<BacktestingViewProps> = ({
         </div>
       </div>
 
-      {/* Near-Miss & Drift Circuit Breaker Banner */}
-      <div className={`rounded-2xl border p-5 sm:p-6 space-y-4 ${cbColorClasses.wrap}`}>
+      {recalcDoneText && (
+        <div className="rounded-xl bg-emerald-950/40 border border-emerald-500/40 px-4 py-2.5 text-xs text-emerald-200 font-medium">
+          {recalcDoneText}
+        </div>
+      )}
+
+      {/* สถานะพอร์ต (เช็กสถิติย้อนหลัง 3 งวดล่าสุด · หลุดติดกัน >= 2 งวด -> งดลงทุนชั่วคราว) */}
+      <div className={`rounded-2xl border p-5 sm:p-6 space-y-4 ${cb.status === 'red_pause' ? 'bg-rose-950/60 border-2 border-rose-500' : cbColorClasses.wrap}`}>
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5">
             <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800">
               {cbColorClasses.icon}
             </div>
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
                 <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-md border ${cbColorClasses.badge}`}>
                   {cb.statusBadgeText}
                 </span>
-                <span className="text-xs text-slate-400 tabular-nums">
-                  หลุดต่อเนื่องปัจจุบัน {cb.consecutiveMisses} งวด · เฉียดล่าสุด {cb.recentNearMissCount}/3 งวด · ค่าเฉลี่ยหลุดขาดธรรมชาติ {cb.naturalColdStreakAvg} งวด
+                <span className="text-xs text-slate-300 tabular-nums">
+                  เช็ก 3 งวดล่าสุด · หลุดติดกัน {cb.consecutiveMisses} งวด
                 </span>
+                {cb.recent3DrawResults && cb.recent3DrawResults.length > 0 && (
+                  <span className="text-xs font-mono text-slate-300 tabular-nums">
+                    ({cb.recent3DrawResults
+                      .map((r) => (r === 'win' ? 'เข้า' : r === 'near_miss' ? 'เฉียด' : 'หลุด'))
+                      .join(' → ')})
+                  </span>
+                )}
               </div>
-              <h2 className={`text-lg font-bold ${cbColorClasses.title}`}>
+              <h2 className={`text-lg sm:text-xl font-extrabold ${cbColorClasses.title}`}>
                 {cb.statusTitle}
               </h2>
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
                 {cb.reason}
               </p>
             </div>
@@ -200,12 +247,14 @@ export const BacktestingView: React.FC<BacktestingViewProps> = ({
             <div className="text-xl font-bold text-white font-mono tabular-nums mt-0.5">
               {cb.recommendedBudgetBaht.toLocaleString()} บาท{' '}
               <span className="text-xs font-sans font-normal text-slate-400">
-                {meta.strategyMode === 'win4_3d'
-                  ? '(24 ชุด×10บ. + 4 เน้น×50บ. + 4 กันเบิ้ล×10บ.)'
+                {cb.status === 'red_pause'
+                  ? '(งดลงทุนชั่วคราว)'
                   : `(${cb.recommendedSetsCount} ชุด × ${cb.recommendedUnitCostBaht} บ.)`}
               </span>
             </div>
-            <div className="text-xs text-amber-300 mt-1">{cb.defensiveRecommendation}</div>
+            <div className={`text-xs mt-1 ${cb.status === 'red_pause' ? 'text-rose-300 font-semibold' : 'text-amber-300'}`}>
+              {cb.defensiveRecommendation}
+            </div>
           </div>
         </div>
       </div>
@@ -304,6 +353,67 @@ export const BacktestingView: React.FC<BacktestingViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Primary Strategy Backtest: ชุดเลขเด่น 2 ตัว & วิน 6 หลัก (เน้นโต๊ด/ไม่ปักหลัก) */}
+      {report.wheeling3DBacktest && (
+        <div className="rounded-2xl bg-slate-900/75 border border-slate-800 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+            <div>
+              <div className="text-xs font-medium text-emerald-400">
+                Primary Strategy Backtest · Dynamic Top 5 จาก 22 แหล่ง (7 งวดล่าสุด) + เลขดับ 4 หลัก
+              </div>
+              <h3 className="text-base font-bold text-white">
+                อัตราเข้าเป้ากลยุทธ์หลัก: ชุดเลขเด่น 2 ตัว &amp; วิน 6 หลัก ({report.wheeling3DBacktest.totalEvaluated} งวด)
+              </h3>
+            </div>
+            <div className="text-xs font-mono tabular-nums text-amber-300 font-bold">
+              รวมเข้าเป้าหลัก (เด่น 2 ตัว หรือ โต๊ด 20 ชุด): {report.wheeling3DBacktest.primaryCombinedWinRatePercent ?? 0}%
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">
+            <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-3.5 space-y-1">
+              <div className="text-xs text-slate-400">ชุดเลขเด่น 2 ตัว (กลับหน้า-หลัง)</div>
+              <div className="text-2xl font-mono font-extrabold text-amber-300">
+                {report.wheeling3DBacktest.focus2DWinRatePercent ?? 0}%
+              </div>
+              <div className="text-[11px] font-mono text-slate-400">
+                เข้า {report.wheeling3DBacktest.focus2DHitCount ?? 0}/{report.wheeling3DBacktest.totalEvaluated} งวด
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-3.5 space-y-1">
+              <div className="text-xs text-slate-400">วิน 6 หลัก 3 ตัวโต๊ด 20 ชุด (ไม่สนหลัก)</div>
+              <div className="text-2xl font-mono font-extrabold text-emerald-300">
+                {report.wheeling3DBacktest.win6Toad20WinRatePercent ?? 0}%
+              </div>
+              <div className="text-[11px] font-mono text-slate-400">
+                เข้า {report.wheeling3DBacktest.win6Toad20HitCount ?? 0}/{report.wheeling3DBacktest.totalEvaluated} งวด
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-3.5 space-y-1">
+              <div className="text-xs text-slate-400">วิน 6 หลัก 2 ตัว 15 คู่ (ไม่ปักหลัก)</div>
+              <div className="text-2xl font-mono font-extrabold text-sky-300">
+                {report.wheeling3DBacktest.win6Two15WinRatePercent ?? 0}%
+              </div>
+              <div className="text-[11px] font-mono text-slate-400">
+                เข้า {report.wheeling3DBacktest.win6Two15HitCount ?? 0}/{report.wheeling3DBacktest.totalEvaluated} งวด
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-3.5 space-y-1">
+              <div className="text-xs text-slate-400">รวมเข้าเป้า 2 ตัวเด่น + โต๊ด 20 ชุด</div>
+              <div className="text-2xl font-mono font-extrabold text-white">
+                {report.wheeling3DBacktest.primaryCombinedWinRatePercent ?? 0}%
+              </div>
+              <div className="text-[11px] font-mono text-emerald-400">
+                เข้า {report.wheeling3DBacktest.primaryCombinedHitCount ?? 0}/{report.wheeling3DBacktest.totalEvaluated} งวด
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 7-Digit 3D Wheeling ROI Comparison (6 Hot + 1 Cold Rebound vs 7 Hot & 210 vs Smart Trim Top 60) */}
       {report.wheeling3DBacktest && (
@@ -637,7 +747,7 @@ export const BacktestingView: React.FC<BacktestingViewProps> = ({
               <tr>
                 <th className="py-3 px-3 font-medium">งวดวันที่</th>
                 <th className="py-3 px-3 font-medium">ผล 4D จริง</th>
-                <th className="py-3 px-3 font-medium">ชุดที่ AI คัดให้เล่น</th>
+                <th className="py-3 px-3 font-medium">ชุด 2 ตัวเด่นที่ AI คัดให้เล่น</th>
                 <th className="py-3 px-3 font-medium">สถานะพอร์ต</th>
                 <th className="py-3 px-3 font-medium">ผลการตรวจ</th>
                 <th className="py-3 px-3 font-medium text-right">สุทธิ</th>
@@ -647,10 +757,10 @@ export const BacktestingView: React.FC<BacktestingViewProps> = ({
               {filteredRows.map((row) => {
                 const statusLabel =
                   row.circuitBreakerStateAtDraw === 'red_pause'
-                    ? 'พักชั่วคราว (0 บ.)'
+                    ? 'งดลงทุนชั่วคราว (0 บ.)'
                     : row.circuitBreakerStateAtDraw === 'yellow_nearmiss'
-                      ? 'ประคองพอร์ต 1 ชุด'
-                      : 'ปกติ 4 ชุด';
+                      ? 'เฝ้าระวัง 1 ชุด'
+                      : 'ปกติ 3 ชุด';
                 const statusColor =
                   row.circuitBreakerStateAtDraw === 'red_pause'
                     ? 'text-rose-400'

@@ -31,8 +31,6 @@ import {
   TelegramConfig
 } from './src/types/lottery.ts';
 import {
-  chunkTelegramHtmlSections,
-  escapeTelegramHtml,
   formatTelegramSectionHtml,
   splitLongTelegramMessage,
   stripTelegramHtml
@@ -85,6 +83,9 @@ let telegramConfig: TelegramConfig = {
   isTelegramEnabled: true,
   scheduleMode: 'per_lottery_offset',
   minutesBeforeDraw: 60,
+  minutesBeforeDrawByLottery: {},
+  notifyTimeByLottery: {},
+  scheduleTypeByLottery: {},
   daysBeforeDraw: 0,
   daysBeforeDrawByLottery: { ...DEFAULT_DAYS_BEFORE_BY_LOTTERY },
   notifyTime: '15:00',
@@ -95,7 +96,9 @@ let telegramConfig: TelegramConfig = {
   disableNotification: false,
   includeSniperSets: true,
   includeDefensiveScaling: true,
+  includeRedPauseAlert: true,
   includeBackups: true,
+  telegramWinMode: 'win6_standard',
   budgetSetsCount: 3,
   lotteryTypes: ['lao', 'malay', 'vietnam', 'thai', 'baac', 'gsb'],
   lastNotifiedDraw: '',
@@ -165,6 +168,15 @@ function applyParsedStore(parsed: any) {
       daysBeforeDrawByLottery: {
         ...DEFAULT_DAYS_BEFORE_BY_LOTTERY,
         ...(parsed.telegramConfig.daysBeforeDrawByLottery || {})
+      },
+      minutesBeforeDrawByLottery: {
+        ...(parsed.telegramConfig.minutesBeforeDrawByLottery || {})
+      },
+      notifyTimeByLottery: {
+        ...(parsed.telegramConfig.notifyTimeByLottery || {})
+      },
+      scheduleTypeByLottery: {
+        ...(parsed.telegramConfig.scheduleTypeByLottery || {})
       }
     };
   }
@@ -874,6 +886,30 @@ async function verifyLatestDrawForLottery(lotteryType: Lottery4DType, backfillCo
     }
     return posMatch >= 2 || digitOverlap(s.candidate4D, actual4D) >= 3;
   });
+  const top5MatchedFirst = [...matchedSources].sort(
+    (a, b) => Number(Boolean(b.isTop5Active)) - Number(Boolean(a.isTop5Active))
+  );
+
+  const actualFront2D = actual4D.slice(0, 2);
+  const actual3DSorted = actual3D.split('').sort().join('');
+  const focusW6 = priorPred.focus2DAndWin6;
+  const hitFocus2D = Boolean(
+    focusW6?.focus2DExpandedNumbers.includes(actual2D) ||
+      focusW6?.focus2DExpandedNumbers.includes(actualFront2D)
+  );
+  const hitWin6Toad20 = Boolean(
+    focusW6?.win6Toad20Sets.some((t) => t.split('').sort().join('') === actual3DSorted)
+  );
+  const hitWin6Two30 = Boolean(
+    focusW6?.win6TwoDigit30Perms.includes(actual2D) ||
+      focusW6?.win6TwoDigit30Perms.includes(actualFront2D) ||
+      focusW6?.win6Doubles6Sets.includes(actual2D) ||
+      focusW6?.win6Doubles6Sets.includes(actualFront2D)
+  );
+  const focusPrimaryLabels = (focusW6?.focus2DPairs || []).slice(0, 4).map((p) =>
+    p.straightPair === p.reversePair ? p.straightPair : `${p.straightPair}/${p.reversePair}`
+  );
+  const win6Label = focusW6 ? focusW6.win6CoreDigits.join('-') : '-';
 
   let scorecard: PostDrawScorecard;
   if (priorPred.strategyMode === 'win4_3d') {
@@ -889,35 +925,41 @@ async function verifyLatestDrawForLottery(lotteryType: Lottery4DType, backfillCo
     const bestOverlap = Math.max(...focusSets.map((f) => digitOverlap(f, actual3D)), 0);
 
     let hitStatus: PostDrawScorecard['hitStatus'] = 'miss';
-    let hitMessage = `งวดนี้หลุดกรอบวิน 4 ตัว [${priorPred.win4Breakdown.coreDigits4.join('-')}] (ระบบบันทึกผลและปรับน้ำหนัก 22 แหล่งแล้ว)`;
+    let hitMessage = `งวดนี้ยังไม่เข้าชุด 2 ตัวเด่น & วิน 6 หลัก [${win6Label}] (ระบบบันทึกผล ${actual4D} และอัปเดต Dynamic Top 5 แล้ว)`;
 
     if (inFocus) {
       hitStatus = 'exact_focus';
-      hitMessage = `เข้าเป้าเต็ม! 3 ตัวท้าย ${actual3D} ตรงกับ 4 ชุดเน้นหลัก (${focusSets.join(' · ')})`;
-    } else if (in24) {
+      hitMessage = `เข้าเป้าเต็ม! 3 ตัวท้าย ${actual3D} ตรงกับชุดเน้น & วิน 6 หลัก [${win6Label}]`;
+    } else if (hitWin6Toad20 && hitFocus2D) {
+      hitStatus = 'exact_focus';
+      hitMessage = `เข้าเป้าคู่! 3 ตัวโต๊ด ${actual3D} ในวิน 6 หลัก [${win6Label}] + ชุดเลขเด่น 2 ตัว ${actual2D}`;
+    } else if (hitWin6Toad20 || in24 || inHedge) {
       hitStatus = 'hit_24';
-      hitMessage = `เข้าวิน 24 ชุด! 3 ตัวท้าย ${actual3D} อยู่ในชุดแตก 3 ตัว 24 ชุดจากแกน [${priorPred.win4Breakdown.coreDigits4.join('-')}]`;
-    } else if (inHedge) {
-      hitStatus = 'hit_24';
-      hitMessage = `เข้าชุดกันเบิ้ล/หาม! 3 ตัวท้าย ${actual3D} ตรงกับชุดกันเบิ้ลจากแกนวิน`;
-    } else if (in2D) {
+      hitMessage = hitWin6Toad20
+        ? `เข้าวิน 6 หลัก 3 ตัวโต๊ด! ท้าย ${actual3D} อยู่ในโต๊ด 20 ชุด [${win6Label}]`
+        : `เข้าวิน 24 ชุด/กันเบิ้ล! ท้าย ${actual3D} ตรงกรอบแกนวิน [${priorPred.win4Breakdown.coreDigits4.join('-')}]`;
+    } else if (hitFocus2D || hitWin6Two30 || in2D) {
       hitStatus = 'hit_2d';
-      hitMessage = `เข้า 2 ตัวท้าย ${actual2D} ในชุดวิน 2 ตัวประคองทุน`;
+      hitMessage = hitFocus2D
+        ? `เข้าชุดเลขเด่น 2 ตัว! ท้าย ${actual2D} ตรงกับชุดเด่น (${focusPrimaryLabels.join(' · ')})`
+        : `เข้าวิน 6 หลัก 2 ตัวท้าย ${actual2D} (15 คู่ไม่ปักหลัก)`;
     } else if (bestOverlap >= 2) {
       hitStatus = 'near_miss';
-      hitMessage = `เฉียดเข้าใกล้ (Near-Miss): แกนวิน [${priorPred.win4Breakdown.coreDigits4.join('-')}] ติดตรง 2 ใน 3 หลักของ ${actual3D}`;
+      hitMessage = `เฉียดเข้าใกล้ (Near-Miss): ติดตัวเลข 2 ใน 3 หลักของ ${actual3D}`;
     }
 
     scorecard = {
       drawDate: latest.drawDate,
       actual4D,
       actual3D,
-      predictedHeadline: `แกน [${priorPred.win4Breakdown.coreDigits4.join('-')}] · เน้น ${priorPred.win4Breakdown.megaThreeStraight}`,
-      predictedSets: focusSets,
+      predictedHeadline: `เด่น 2 ตัว [${focusPrimaryLabels.slice(0, 2).join(' · ')}] · วิน 6 [${win6Label}]`,
+      predictedSets: focusPrimaryLabels,
       hitStatus,
       hitMessage,
       matchedSourcesCount22: matchedSources.length,
-      topMatchedSources: matchedSources.slice(0, 4).map((s) => `${s.sourceName} (${s.candidate4D})`)
+      topMatchedSources: top5MatchedFirst
+        .slice(0, 4)
+        .map((s) => `${s.isTop5Active ? '★ ' : ''}${s.sourceName} (${s.candidate4D})`)
     };
   } else {
     const sniperNums = priorPred.sniperSets.map((s) => s.number4D);
@@ -928,34 +970,41 @@ async function verifyLatestDrawForLottery(lotteryType: Lottery4DType, backfillCo
     const bestOverlap = Math.max(...sniperNums.map((s) => digitOverlap(s, actual4D)), 0);
 
     let hitStatus: PostDrawScorecard['hitStatus'] = 'miss';
-    let hitMessage = `งวดนี้ยังไม่เข้าชุดหลัก (ระบบบันทึกผล ${actual4D} และปรับน้ำหนัก Adaptive 22 แหล่งเรียบร้อย)`;
+    let hitMessage = `งวดนี้ยังไม่เข้าชุด 2 ตัวเด่น & วิน 6 หลัก [${win6Label}] (ระบบบันทึกผล ${actual4D} และอัปเดต Dynamic Top 5 แล้ว)`;
 
     if (exact4D) {
       hitStatus = 'hit_4d';
-      hitMessage = `เข้า 4 ตัวตรง! ผลจริง ${actual4D} ตรงกับชุด Diverse Sniper / Super 4D`;
-    } else if (toad4D || hit3Back) {
+      hitMessage = `เข้า 4 ตัวตรง! ผลจริง ${actual4D} ตรงกับชุด 4D อ้างอิง`;
+    } else if (hitWin6Toad20 && hitFocus2D) {
       hitStatus = 'exact_focus';
-      hitMessage = toad4D
-        ? `เข้า 4 ตัวโต๊ด! ชุด Sniper มีเลขครบ 4 หลักของผลจริง ${actual4D}`
-        : `เข้า 3 ตัวท้าย ${actual3D}! ตรง 3 หลักท้ายจากชุด Sniper 4D`;
-    } else if (hit2Back) {
+      hitMessage = `เข้าเป้าคู่! วิน 6 หลัก 3 ตัวโต๊ด (${actual3D}) + ชุดเลขเด่น 2 ตัว (${actual2D})`;
+    } else if (hitWin6Toad20 || toad4D || hit3Back) {
+      hitStatus = 'exact_focus';
+      hitMessage = hitWin6Toad20
+        ? `เข้าวิน 6 หลัก 3 ตัวโต๊ด 20 ชุด! ท้าย ${actual3D} จากแกน [${win6Label}]`
+        : `เข้า 3/4 ตัวท้าย ${actual3D} (${actual4D})`;
+    } else if (hitFocus2D || hitWin6Two30 || hit2Back) {
       hitStatus = 'hit_2d';
-      hitMessage = `เข้า 2 ตัวท้าย ${actual2D} ในชุด Sniper / 2 ตัวประคองพอร์ต`;
+      hitMessage = hitFocus2D
+        ? `เข้าชุดเลขเด่น 2 ตัว! ท้าย ${actual2D} ตรงกับชุดเด่น (${focusPrimaryLabels.join(' · ')})`
+        : `เข้าวิน 6 หลัก 2 ตัวท้าย ${actual2D} (15 คู่ไม่ปักหลัก)`;
     } else if (bestOverlap >= 3) {
       hitStatus = 'near_miss';
-      hitMessage = `เฉียดเข้าใกล้ (Near-Miss 3/4 หลัก): ชุด Sniper ติดตัวเลขหลักของ ${actual4D} ถึง 3 ตัว`;
+      hitMessage = `เฉียดเข้าใกล้ (Near-Miss 3/4 หลัก): ติดตัวเลขหลักของ ${actual4D} ถึง 3 ตัว`;
     }
 
     scorecard = {
       drawDate: latest.drawDate,
       actual4D,
       actual3D,
-      predictedHeadline: `Super ${priorPred.superNumber4D}`,
-      predictedSets: sniperNums,
+      predictedHeadline: `เด่น 2 ตัว [${focusPrimaryLabels.slice(0, 2).join(' · ')}] · วิน 6 [${win6Label}]`,
+      predictedSets: focusPrimaryLabels,
       hitStatus,
       hitMessage,
       matchedSourcesCount22: matchedSources.length,
-      topMatchedSources: matchedSources.slice(0, 4).map((s) => `${s.sourceName} (${s.candidate4D})`)
+      topMatchedSources: top5MatchedFirst
+        .slice(0, 4)
+        .map((s) => `${s.isTop5Active ? '★ ' : ''}${s.sourceName} (${s.candidate4D})`)
     };
   }
 
@@ -1318,12 +1367,15 @@ async function dispatchTelegramMessage(params: {
     isSimulated
   } = params;
 
+  const normalizePlain = (txt: string) =>
+    String(txt || '').replace(/\r\n/g, '\n').replace(/<br\s*\/?>/gi, '\n').slice(0, 4096);
+
   const chunks =
     Array.isArray(messages) && messages.length > 0
-      ? messages.flatMap((m) => (parseMode === 'HTML' ? splitLongTelegramMessage(m) : [m.slice(0, 4096)]))
+      ? messages.flatMap((m) => (parseMode === 'HTML' ? splitLongTelegramMessage(m) : [normalizePlain(m)]))
       : parseMode === 'HTML'
         ? splitLongTelegramMessage(message)
-        : [message.slice(0, 4096)];
+        : [normalizePlain(message)];
 
   const cleanPreviewText = stripTelegramHtml(chunks.join('\n\n'));
 
@@ -1423,6 +1475,18 @@ app.post('/api/telegram/config', requireAdminSecret, async (req: Request, res: R
       ...DEFAULT_DAYS_BEFORE_BY_LOTTERY,
       ...(telegramConfig.daysBeforeDrawByLottery || {}),
       ...(newConfig.daysBeforeDrawByLottery || {})
+    },
+    minutesBeforeDrawByLottery: {
+      ...(telegramConfig.minutesBeforeDrawByLottery || {}),
+      ...(newConfig.minutesBeforeDrawByLottery || {})
+    },
+    notifyTimeByLottery: {
+      ...(telegramConfig.notifyTimeByLottery || {}),
+      ...(newConfig.notifyTimeByLottery || {})
+    },
+    scheduleTypeByLottery: {
+      ...(telegramConfig.scheduleTypeByLottery || {}),
+      ...(newConfig.scheduleTypeByLottery || {})
     }
   };
   await savePersistedStore();
@@ -1787,8 +1851,20 @@ async function runUnifiedCronTickInternal(): Promise<{
   const leadMinutes = Math.min(240, Math.max(15, Number(telegramConfig.minutesBeforeDraw) || 60));
 
   if (scheduleMode === 'per_lottery_offset') {
-    readyToSend = readyToSend.filter(({ info, meta }) => {
-      const alertMin = Math.max(0, meta.drawTimeMinutes - leadMinutes);
+    readyToSend = readyToSend.filter(({ type, info, meta }) => {
+      const lotSchedType = telegramConfig.scheduleTypeByLottery?.[type] || 'offset';
+      const customTimeStr = telegramConfig.notifyTimeByLottery?.[type];
+      let alertMin = Math.max(0, meta.drawTimeMinutes - leadMinutes);
+      if (lotSchedType === 'custom_time' && customTimeStr && /^\d{1,2}:\d{2}$/.test(customTimeStr)) {
+        const [ch, cm] = customTimeStr.split(':').map(Number);
+        alertMin = (Number.isFinite(ch) ? ch : 15) * 60 + (Number.isFinite(cm) ? cm : 0);
+      } else {
+        const lotLead = Math.min(
+          240,
+          Math.max(15, Number(telegramConfig.minutesBeforeDrawByLottery?.[type] ?? leadMinutes))
+        );
+        alertMin = Math.max(0, meta.drawTimeMinutes - lotLead);
+      }
       if (info.daysUntilDraw === 0) {
         return currentMinutes >= alertMin && currentMinutes < meta.drawTimeMinutes;
       }
@@ -1900,33 +1976,27 @@ async function runUnifiedCronTickInternal(): Promise<{
   await savePersistedStore();
 
   const budgetSetsCount = telegramConfig.budgetSetsCount ?? 3;
-  const sections = finalToSend.map(({ item }) => {
+  const winMode = telegramConfig.telegramWinMode === 'win5_budget' ? 'win5_budget' : 'win6_standard';
+  const perCountryMessages = finalToSend.map(({ item }) => {
     const draws = drawsStore[item.type] || getDefault4DDraws(item.type);
     const pred = build4DPredictionSummary(draws, item.type, item.info);
     return formatTelegramSectionHtml(pred, item.meta, {
       includeSniperSets: telegramConfig.includeSniperSets !== false,
       includeDefensiveScaling: telegramConfig.includeDefensiveScaling !== false,
+      includeRedPauseAlert: telegramConfig.includeRedPauseAlert !== false,
       includeBackups: telegramConfig.includeBackups !== false,
+      winMode,
       budgetSetsCount
     });
   });
-
-  const modeHeader =
-    scheduleMode === 'per_lottery_offset'
-      ? `แจ้งเตือนก่อนหวยออก ${leadMinutes} นาที`
-      : `แจ้งเตือนรวมรอบเวลา ${telegramConfig.notifyTime} น.`;
-
-  const bannerHeader = `<b>🔔 แจ้งเตือนเลขเด็ด AI (${escapeTelegramHtml(modeHeader)} · ${finalToSend.length} สลาก)</b>`;
-  const footer = `<i>✨ สูตร Dual-Window 60/40 Pure Math · วิน 7 หลัก &amp; Smart Trim Top 60</i>`;
-  const chunkedMessages = chunkTelegramHtmlSections(bannerHeader, sections, footer);
 
   try {
     await dispatchTelegramMessage({
       botToken: effectiveToken,
       chatId: effectiveChatId,
       messageThreadId: telegramConfig.messageThreadId,
-      message: chunkedMessages[0] || '',
-      messages: chunkedMessages,
+      message: perCountryMessages[0] || '',
+      messages: perCountryMessages,
       parseMode: 'HTML',
       drawDate: finalToSend.map(({ item }) => `${item.meta.shortName} ${item.info.drawDateStr}`).join(' / '),
       pinMessage: telegramConfig.pinMessage,

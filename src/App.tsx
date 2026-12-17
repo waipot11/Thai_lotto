@@ -43,6 +43,7 @@ export default function App() {
   const [lotteryType, setLotteryType] = useState<Lottery4DType>('lao');
   const [isCardModalOpen, setIsCardModalOpen] = useState(false);
   const [clockMinuteTick, setClockMinuteTick] = useState(0);
+  const [recalcVersion, setRecalcVersion] = useState(0);
 
   const [drawsStore, setDrawsStore] = useState<Record<Lottery4DType, LotteryDraw4D[]>>(() => {
     const defaults = getAllDefault4DStore();
@@ -162,8 +163,14 @@ export default function App() {
 
   const prediction = useMemo<AIPrediction4DResult>(
     () => build4DPredictionSummary(currentDraws, lotteryType, nextDraw),
-    [currentDraws, lotteryType, nextDraw]
+    [currentDraws, lotteryType, nextDraw, recalcVersion]
   );
+
+  const handleRecalculateAllStats = useCallback(async () => {
+    await syncAllLotteriesFromServer();
+    setClockMinuteTick((t) => t + 1);
+    setRecalcVersion((v) => v + 1);
+  }, [syncAllLotteriesFromServer]);
 
   const allPredictions = useMemo<Record<Lottery4DType, AIPrediction4DResult>>(() => {
     return {
@@ -282,6 +289,7 @@ export default function App() {
             nextDraw={nextDraw}
             totalDrawsInDb={currentDraws.length}
             onDrawsUpdated={handleDrawsUpdated}
+            onRecalculateStats={handleRecalculateAllStats}
             onNavigateToIngest={() => setActiveTab('ingest')}
             onNavigateToStatistics={() => setActiveTab('statistics')}
             onNavigateToBacktest={() => setActiveTab('backtest')}
@@ -311,6 +319,8 @@ export default function App() {
           <BacktestingView
             draws={currentDraws}
             lotteryType={lotteryType}
+            recalcVersion={recalcVersion}
+            onRecalculateAll={handleRecalculateAllStats}
             onNavigateToIngest={() => setActiveTab('ingest')}
           />
         )}

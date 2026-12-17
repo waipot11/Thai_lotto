@@ -27,16 +27,21 @@ import {
   RefreshCw,
   Loader2,
   Award,
-  Zap
+  Zap,
+  Ban,
+  Filter,
+  Share2,
+  Image as ImageIcon
 } from 'lucide-react';
-
 import { copyTextSafely } from '../utils/clipboard';
+import { renderLotteryCardToCanvas } from '../utils/canvasCard';
 
 interface DashboardViewProps {
   prediction: AIPrediction4DResult;
   nextDraw: NextDrawInfo;
   totalDrawsInDb: number;
   onDrawsUpdated?: (nextDraws: LotteryDraw4D[]) => void;
+  onRecalculateStats?: () => Promise<void> | void;
   onNavigateToIngest: () => void;
   onNavigateToStatistics: () => void;
   onNavigateToBacktest: () => void;
@@ -45,12 +50,12 @@ interface DashboardViewProps {
 }
 
 type ConsensusSubTab = 'collision' | 'sources' | 'deep_analysis';
-type CategoryFilter = 'all' | Source4DCategory;
+type CategoryFilter = 'all' | 'top5' | Source4DCategory;
 type BudgetSetCountOption = 1 | 3 | 4 | 5 | 12;
 
 const BUDGET_MODE_OPTIONS: { count: BudgetSetCountOption; label: string; costBaht: number }[] = [
   { count: 1, label: '1 ชุด (120 บ.)', costBaht: 120 },
-  { count: 3, label: '3 ชุด (360 บ. ค่าเริ่มต้น)', costBaht: 360 },
+  { count: 3, label: '3 ชุด (360 บ.)', costBaht: 360 },
   { count: 4, label: '4 ชุด (480 บ.)', costBaht: 480 },
   { count: 5, label: '5 ชุด (600 บ.)', costBaht: 600 },
   { count: 12, label: '12 ชุด (1,440 บ.)', costBaht: 1440 }
@@ -61,6 +66,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   nextDraw,
   totalDrawsInDb,
   onDrawsUpdated,
+  onRecalculateStats,
   onNavigateToIngest,
   onNavigateToStatistics,
   onNavigateToBacktest,
@@ -69,25 +75,32 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 }) => {
   const cb = prediction.circuitBreaker;
   const isWin4Mode = prediction.strategyMode === 'win4_3d';
-  const digits = isWin4Mode
-    ? prediction.win4Breakdown.coreDigits4
-    : prediction.superNumber4D.split('');
-  const positionNames = isWin4Mode
-    ? ['แกนวิน 1', 'แกนวิน 2', 'แกนวิน 3', 'แกนวิน 4']
-    : ['หลักพัน', 'หลักร้อย', 'หลักสิบ', 'หลักหน่วย'];
+  const focusW6 = prediction.focus2DAndWin6;
+  const dynTop5 = prediction.dynamicTop5Sources;
+  const avoidPositions = prediction.avoidDigitsByPosition;
+  const w3Bt = prediction.wheeling3DBacktest;
 
   const [consensusTab, setConsensusTab] = useState<ConsensusSubTab>('collision');
-  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('top5');
   const [sourceQuery, setSourceQuery] = useState('');
   const [budgetSetsCount, setBudgetSetsCount] = useState<BudgetSetCountOption>(3);
+
+  const [copiedFocus2D, setCopiedFocus2D] = useState(false);
+  const [copiedWin6Toad20, setCopiedWin6Toad20] = useState(false);
+  const [copiedWin6Two30, setCopiedWin6Two30] = useState(false);
+  const [copiedWin6Straight, setCopiedWin6Straight] = useState(false);
+  const [copiedDoubleHam, setCopiedDoubleHam] = useState(false);
+  const [copiedFbCaption, setCopiedFbCaption] = useState(false);
+  const [downloadedFbCard, setDownloadedFbCard] = useState(false);
   const [copied24Sets, setCopied24Sets] = useState(false);
   const [copiedHedge, setCopiedHedge] = useState(false);
-  const [copiedToad35, setCopiedToad35] = useState(false);
-  const [copiedDouble15, setCopiedDouble15] = useState(false);
-  const [copiedFull210Comma, setCopiedFull210Comma] = useState(false);
-  const [copiedSmartTrimComma, setCopiedSmartTrimComma] = useState(false);
-  const [wheelingStraightMode, setWheelingStraightMode] = useState<'smart_trim' | 'full_210'>('smart_trim');
+  const [winPoolMode, setWinPoolMode] = useState<'win6' | 'win5'>('win6');
+  const [twoDigitMode, setTwoDigitMode] = useState<'full' | 'budget'>('full');
+  const [showSecondary4D, setShowSecondary4D] = useState(false);
+
   const [isVerifyingLatest, setIsVerifyingLatest] = useState(false);
+  const [isRecalculating, setIsRecalculating] = useState(false);
+  const [recalcNotice, setRecalcNotice] = useState<string | null>(null);
   const [verifyNotice, setVerifyNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [lastScorecard, setLastScorecard] = useState<PostDrawScorecard | null>(null);
 
@@ -113,41 +126,102 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     };
   }, [activeSniperSets, prediction.hedgingBreakdown]);
 
-  const handleCopy24Sets = async () => {
-    const text = prediction.win4Breakdown.threeDigitStraight24Sets.join(' ');
-    await copyTextSafely(text);
-    setCopied24Sets(true);
-    setTimeout(() => setCopied24Sets(false), 2000);
-  };
-
-  const handleCopyHedgeSets = async () => {
-    const text = `3 ตัวหน้า: ${activeHedging.threeDigitFront.join(' ')} | 3 ตัวหลัง: ${activeHedging.threeDigitBack.join(' ')} | 2 ตัวหน้า: ${activeHedging.twoDigitFront.join(' ')} | 2 ตัวท้าย: ${activeHedging.twoDigitBack.join(' ')}`;
-    await copyTextSafely(text);
-    setCopiedHedge(true);
-    setTimeout(() => setCopiedHedge(false), 2000);
-  };
-
-  const handleCopyWheelingGroup = async (
-    group: 'toad35' | 'double15' | 'full210_comma' | 'smart_trim_comma'
+  const handleCopyGroup = async (
+    text: string,
+    setter: React.Dispatch<React.SetStateAction<boolean>>
   ) => {
-    const w3 = prediction.wheeling3D;
-    if (!w3) return;
-    if (group === 'toad35') {
-      await copyTextSafely(w3.toad35Sets.join(','));
-      setCopiedToad35(true);
-      setTimeout(() => setCopiedToad35(false), 2000);
-    } else if (group === 'double15') {
-      await copyTextSafely(w3.double15Sets.join(' '));
-      setCopiedDouble15(true);
-      setTimeout(() => setCopiedDouble15(false), 2000);
-    } else if (group === 'full210_comma') {
-      await copyTextSafely(w3.straight210Sets.join(','));
-      setCopiedFull210Comma(true);
-      setTimeout(() => setCopiedFull210Comma(false), 2000);
-    } else {
-      await copyTextSafely(w3.smartTrim60Sets.join(','));
-      setCopiedSmartTrimComma(true);
-      setTimeout(() => setCopiedSmartTrimComma(false), 2000);
+    await copyTextSafely(text);
+    setter(true);
+    setTimeout(() => setter(false), 2000);
+  };
+
+  const budget2DPairs = focusW6.win6Budget2DPairs || focusW6.win6TwoDigit15Pairs.slice(0, 9);
+  const budget2DPerms =
+    focusW6.win6Budget2DPerms ||
+    budget2DPairs.flatMap((pair) => [pair, `${pair[1]}${pair[0]}`]);
+  const top3DoubleHedge = focusW6.win6Top3DoubleHedge || {
+    top3Digits: focusW6.win6CoreDigitsRanked.slice(0, 3),
+    doubles2D: focusW6.win6CoreDigitsRanked.slice(0, 3).map((d) => `${d}${d}`),
+    doublesAndHams3D: []
+  };
+  const starred5Pairs = focusW6.focus2DPairs.slice(0, 5);
+
+  const lowestStatDigit =
+    focusW6.win6LowestStatDigit || focusW6.win6CoreDigitsRanked[focusW6.win6CoreDigitsRanked.length - 1];
+  const win5Toad10Sets =
+    focusW6.win5Toad10Sets ||
+    focusW6.win6Toad20Sets.filter((t) => !t.includes(lowestStatDigit));
+  const win5Two10Pairs =
+    focusW6.win5TwoDigit10Pairs ||
+    focusW6.win6TwoDigit15Pairs.filter((p) => !p.includes(lowestStatDigit));
+  const win5Two20Perms =
+    focusW6.win5TwoDigit20Perms ||
+    win5Two10Pairs.flatMap((pair) => [pair, `${pair[1]}${pair[0]}`]);
+  const win5Doubles5Sets =
+    focusW6.win5Doubles5Sets ||
+    focusW6.win6Doubles6Sets.filter((d) => !d.includes(lowestStatDigit));
+
+  const activeToadSets = winPoolMode === 'win5' ? win5Toad10Sets : focusW6.win6Toad20Sets;
+  const activeDoubleSets = winPoolMode === 'win5' ? win5Doubles5Sets : focusW6.win6Doubles6Sets;
+
+  const displayed2DPairs =
+    winPoolMode === 'win5'
+      ? win5Two10Pairs
+      : twoDigitMode === 'budget'
+        ? budget2DPairs
+        : focusW6.win6TwoDigit15Pairs;
+  const displayed2DPerms =
+    winPoolMode === 'win5'
+      ? win5Two20Perms
+      : twoDigitMode === 'budget'
+        ? budget2DPerms
+        : focusW6.win6TwoDigit30Perms;
+
+  const handleCopyFacebookCaption = async () => {
+    const starredLines = starred5Pairs.map((p, idx) =>
+      p.straightPair === p.reversePair
+        ? `${idx + 1}. ★ ${p.straightPair}`
+        : `${idx + 1}. ★ ${p.straightPair} - ${p.reversePair}`
+    );
+    const captionParts = [
+      `🎯 แนวทาง${prediction.lotteryName} งวดวันที่ ${nextDraw.drawDateStr} (${nextDraw.dayOfWeek})`,
+      ...(cb.status === 'red_pause'
+        ? ['⚠️ สถานะพอร์ต: ช่วงปรับฐานสูตร แนะนำลดทุนหรือชะลอตามแผน']
+        : []),
+      '━━━━━━━━━━━━━━',
+      `🔢 วิน 6 หลัก: ${focusW6.win6CoreDigits.join(' - ')}`,
+      '',
+      '⭐ ชุดเน้นติดดาว 5 คู่ (ไป-กลับ):',
+      ...starredLines,
+      '━━━━━━━━━━━━━━',
+      '📌 วิเคราะห์จากสถิติย้อนหลังเพื่อเป็นแนวทาง โปรดใช้วิจารณญาณ'
+    ];
+    await handleCopyGroup(captionParts.join('\n'), setCopiedFbCaption);
+  };
+
+  const handleDownloadFacebookCard = () => {
+    const canvas = document.createElement('canvas');
+    renderLotteryCardToCanvas(canvas, prediction, 'AI หวยชุด 4 ประเทศ · วิน 6 หลัก & 5 คู่ติดดาว');
+    const link = document.createElement('a');
+    link.download = `fb-card-${prediction.lotteryType}-${prediction.drawDateIso}.png`;
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+    setDownloadedFbCard(true);
+    setTimeout(() => setDownloadedFbCard(false), 2500);
+  };
+
+  const handleRecalculateStats = async () => {
+    setIsRecalculating(true);
+    setRecalcNotice(null);
+    setLastScorecard(null);
+    try {
+      await onRecalculateStats?.();
+      setRecalcNotice(
+        `คำนวณสถิติย้อนหลัง ${w3Bt?.totalEvaluated ?? 200} งวดใหม่เรียบร้อย (เกณฑ์ 2 ตัวบน-ล่าง / 3 ตัวโต๊ด วิน 6 หลัก)`
+      );
+      setTimeout(() => setRecalcNotice(null), 5000);
+    } finally {
+      setIsRecalculating(false);
     }
   };
 
@@ -175,7 +249,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         ok: true,
         text:
           data.addedCount > 0
-            ? `อัปเดตผลจริงงวดล่าสุดแล้ว (${latest?.drawDate}: ${latest?.number4D}) · เพิ่มใหม่ ${data.addedCount} งวดและปรับจูน 22 แหล่งทันที`
+            ? `อัปเดตผลจริงงวดล่าสุดแล้ว (${latest?.drawDate}: ${latest?.number4D}) · เพิ่มใหม่ ${data.addedCount} งวดและปรับ Dynamic Top 5 ทันที`
             : `ฐานข้อมูลตรงกับงวดล่าสุดแล้ว (${latest?.drawDate}: ${latest?.number4D})`
       });
     } catch (err: any) {
@@ -188,45 +262,63 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
   };
 
+  const activeTop5SourcesList = useMemo(
+    () =>
+      prediction.sources22
+        .filter((s) => s.isTop5Active)
+        .sort((a, b) => (a.selectionRank7 || 99) - (b.selectionRank7 || 99)),
+    [prediction.sources22]
+  );
+
   const filteredSources = useMemo(() => {
-    return prediction.sources22.filter((src) => {
-      if (categoryFilter !== 'all' && src.category !== categoryFilter) return false;
-      if (sourceQuery.trim()) {
-        const q = sourceQuery.trim().toLowerCase();
-        return (
-          src.sourceName.toLowerCase().includes(q) ||
-          src.candidate4D.includes(q) ||
-          src.rationale.toLowerCase().includes(q)
-        );
-      }
-      return true;
-    });
+    return prediction.sources22
+      .filter((src) => {
+        if (categoryFilter === 'top5' && !src.isTop5Active) return false;
+        if (categoryFilter !== 'all' && categoryFilter !== 'top5' && src.category !== categoryFilter) {
+          return false;
+        }
+        if (sourceQuery.trim()) {
+          const q = sourceQuery.trim().toLowerCase();
+          return (
+            src.sourceName.toLowerCase().includes(q) ||
+            src.candidate4D.includes(q) ||
+            src.rationale.toLowerCase().includes(q)
+          );
+        }
+        return true;
+      })
+      .sort((a, b) => (a.selectionRank7 || 99) - (b.selectionRank7 || 99));
   }, [prediction.sources22, categoryFilter, sourceQuery]);
 
   const cbVisual =
     cb.status === 'red_pause'
       ? {
-          box: 'bg-rose-950/30 border-rose-500/40',
+          box: 'bg-rose-950/50 border-rose-500/70',
           label: 'text-rose-300',
-          icon: <PauseCircle className="w-5 h-5 text-rose-400 shrink-0" />
+          title: 'text-rose-100',
+          icon: <PauseCircle className="w-6 h-6 text-rose-400 shrink-0" />
         }
       : cb.status === 'yellow_nearmiss'
         ? {
-            box: 'bg-amber-950/30 border-amber-500/40',
+            box: 'bg-amber-950/35 border-amber-500/45',
             label: 'text-amber-300',
+            title: 'text-white',
             icon: <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0" />
           }
         : {
             box: 'bg-emerald-950/25 border-emerald-500/35',
             label: 'text-emerald-300',
+            title: 'text-white',
             icon: <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" />
           };
 
+  const recent3Results = cb.recent3DrawResults || [];
+
   return (
     <div className="space-y-6">
-      {/* Hero Section: Super Number 4D + Circuit Breaker Decision */}
-      <div className="rounded-2xl bg-slate-900/80 border border-slate-800 p-6 sm:p-8 space-y-6">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 border-b border-slate-800 pb-6">
+      {/* 1. Primary Hero Section: ชุดเลขเด่น 2 ตัว & วิน 6 หลัก + สถานะพอร์ต 3 งวดล่าสุด */}
+      <div className="rounded-2xl bg-slate-900/80 border border-slate-800 p-5 sm:p-7 space-y-6">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5 border-b border-slate-800 pb-5">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
               <span className="text-amber-400 font-semibold">{prediction.lotteryName}</span>
@@ -248,13 +340,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               )}
               <span aria-hidden="true">·</span>
               <span className="text-sky-300 font-medium tabular-nums">
-                ชนเลขครบ {prediction.totalSourcesAnalyzed} แหล่งข้อมูล
+                Dynamic Top {dynTop5.activeTop5Ids.length}/{prediction.totalSourcesAnalyzed} แหล่ง ({dynTop5.evalWindowDraws} งวดล่าสุด)
               </span>
             </div>
+
             <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
-              {isWin4Mode
-                ? `วิน 4 ตัว แตก 3 ตัว 24 ชุด & 4 ชุดเน้น · ตารางชน ${prediction.totalSourcesAnalyzed} แหล่ง`
-                : `Super Number 4 ตัวเม็ดเดียว & ตารางชน ${prediction.totalSourcesAnalyzed} แหล่งข้อมูล`}
+              ชุดเลขเด่น 2 ตัว &amp; วิน 6 หลัก (เน้นโต๊ด/ไม่ปักหลัก)
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 max-w-3xl">
               {prediction.narrative}
@@ -289,10 +380,33 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               className="px-4 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs sm:text-sm font-medium flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <Download className="w-4 h-4 text-amber-400" />
-              <span>{isWin4Mode ? 'แชร์การ์ดวงวิน 4 ตัว' : 'แชร์การ์ด 4D'}</span>
+              <span>แชร์การ์ด 2D/วิน 6</span>
             </button>
           </div>
         </div>
+
+        {/* Red Pause Full-Width Alert Banner when 2+ consecutive misses in last 3 draws */}
+        {cb.status === 'red_pause' && (
+          <div className="rounded-xl border-2 border-rose-500 bg-rose-950/65 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start sm:items-center gap-3">
+              <PauseCircle className="w-7 h-7 text-rose-400 shrink-0 mt-0.5 sm:mt-0" />
+              <div className="space-y-0.5">
+                <div className="text-base sm:text-lg font-extrabold text-rose-100">
+                  งดลงทุนชั่วคราว (สูตรกำลังปรับฐาน)
+                </div>
+                <p className="text-xs sm:text-sm text-rose-200/90">
+                  {cb.reason}
+                </p>
+              </div>
+            </div>
+            <div className="text-left sm:text-right shrink-0 font-mono tabular-nums">
+              <div className="text-[11px] text-rose-300">สถิติ 3 งวดล่าสุด</div>
+              <div className="text-base font-extrabold text-white">
+                หลุดติดกัน {cb.consecutiveMisses} งวด · งบ 0 บ.
+              </div>
+            </div>
+          </div>
+        )}
 
         {prediction.isDataStale && (
           <div className="rounded-xl border border-amber-500/45 bg-amber-950/35 px-4 py-3 text-xs text-amber-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -307,7 +421,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <span className="font-semibold text-amber-300">
                   {prediction.expectedCompletedDateStr || '-'}
                 </span>{' '}
-                (กรุณากดซิงค์ผลล่าสุดเพื่อไม่ให้สูตรคำนวณเลขซ้ำงวดเดิม)
+                (กรุณากดซิงค์ผลล่าสุดเพื่ออัปเดต Top 5 ใน 7 งวดให้ตรงปัจจุบัน)
               </span>
             </div>
             <button
@@ -369,7 +483,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center text-xs tabular-nums">
               <div className="md:col-span-4 flex items-center gap-3">
                 <div>
-                  <div className="text-[11px] text-slate-400">ผลออกจริง 4D (3 ตัวท้าย)</div>
+                  <div className="text-[11px] text-slate-400">ผลออกจริง 4D (3 ตัว / 2 ตัวท้าย)</div>
                   <div className="text-xl font-mono font-extrabold text-amber-300 tracking-wider">
                     {lastScorecard.actual4D}{' '}
                     <span className="text-sm text-emerald-300">({lastScorecard.actual3D})</span>
@@ -396,314 +510,66 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         )}
 
-        {/* Centerpiece Super Number 4D / Win-4 Core + Live KPI Strip */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-          <div className="lg:col-span-7 bg-slate-950/70 border border-slate-800 rounded-2xl p-5 sm:p-6 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-sm font-semibold text-amber-300">
-                <Target className="w-4 h-4" />
-                <span>
-                  {isWin4Mode
-                    ? `แกนวิน 4 ตัวลงทุน (${prediction.win4Breakdown.coreDigits4.join('-')}) & เม็ดเดียว 3 ตัวตรง`
-                    : 'ชุดเน้นสูงสุดอันดับ 1 (Super Number 4D)'}
-                </span>
-              </div>
-              <span className="text-xs text-slate-400 font-mono tabular-nums">
-                {isWin4Mode
-                  ? `เม็ดเดียว 3 ตัว: ${prediction.win4Breakdown.megaThreeStraight} · ชนเฉลี่ย ${prediction.deepAnalysis.averageAgreementOutOf22}/22 แหล่ง · มั่นใจ ${prediction.sniperSets[0]?.confidence || 92}%`
-                  : `ความมั่นใจ ${prediction.sniperSets[0]?.confidence || 92}% · ชนเฉลี่ย ${prediction.deepAnalysis.averageAgreementOutOf22}/22 แหล่ง · แต้มรวม ${prediction.sniperSets[0]?.sum}`}
-              </span>
-            </div>
-
-            {/* 4 Positional Tiles */}
-            <div className="grid grid-cols-4 gap-3 sm:gap-4 max-w-md mx-auto">
-              {digits.map((dg, idx) => {
-                const leader = prediction.deepAnalysis.positionalLeaders[idx];
-                const matrixRow = prediction.collisionMatrix.find((r) => r.digit === dg);
-                const subVotesText = isWin4Mode
-                  ? `ชน ${matrixRow?.uniqueSourcesCount ?? 0}/22 แหล่ง`
-                  : leader
-                    ? `ชน ${leader.votesOutOf22}/22 แหล่ง`
-                    : '';
-
-                return (
-                  <div key={idx} className="text-center space-y-1.5">
-                    <div className="h-20 sm:h-24 rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 font-mono font-extrabold text-4xl sm:text-5xl flex items-center justify-center shadow-lg shadow-amber-500/15 tabular-nums">
-                      {dg}
-                    </div>
-                    <div className="text-[11px] sm:text-xs font-medium text-slate-300">
-                      {positionNames[idx]}
-                    </div>
-                    {subVotesText && (
-                      <div className="text-[11px] text-amber-300/90 font-mono tabular-nums">
-                        {subVotesText}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {isWin4Mode ? (
-              <div className="text-center space-y-1 pt-1">
-                <div className="text-xs sm:text-sm font-semibold text-emerald-300 font-mono tabular-nums">
-                  4 ชุดเน้น: {prediction.win4Breakdown.threeDigitStraightSets.join(' · ')} (เม็ดเดียว {prediction.win4Breakdown.megaThreeStraight})
-                </div>
-                <div className="text-xs text-slate-400">
-                  {prediction.win4Breakdown.rationale}
-                </div>
-              </div>
-            ) : prediction.hotOutliersSummary.length > 0 ? (
-              <div className="flex flex-wrap items-center justify-center gap-2 pt-1 text-xs text-amber-200">
-                <Flame className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span>
-                  ตรวจพบ Hot Outlier (&ge;2x ค่าเฉลี่ย):{' '}
-                  {prediction.hotOutliersSummary
-                    .map((h) => `${h.positionLabel} เลข ${h.digit} (${h.ratioToAvg}x)`)
-                    .join(' · ')}
-                </span>
-              </div>
-            ) : (
-              <div className="text-center text-xs text-slate-400">
-                ผสานสถิติ {totalDrawsInDb} งวด + ตารางชนเลข {prediction.totalSourcesAnalyzed} แหล่ง · กระจายตัวเลขทั้ง 4 ชุดเพื่อลดความเสี่ยงซ้ำตำแหน่ง
-              </div>
-            )}
-          </div>
-
-          {/* Right Panel: Circuit Breaker + Defensive Scaling Recommendation */}
-          <div className="lg:col-span-5 space-y-4">
-            <div className={`rounded-2xl border p-5 space-y-3 ${cbVisual.box}`}>
-              <div className="flex items-start gap-3">
-                {cbVisual.icon}
-                <div className="space-y-1">
-                  <div className={`text-xs font-semibold ${cbVisual.label}`}>
-                    {cb.statusBadgeText}
-                  </div>
-                  <div className="text-sm font-bold text-white">{cb.statusTitle}</div>
-                  <p className="text-xs text-slate-300 leading-relaxed">
-                    {cb.defensiveRecommendation}
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-800/80 text-center tabular-nums">
-                <div>
-                  <div className="text-[11px] text-slate-400">จำนวนชุดแนะนำ</div>
-                  <div className="text-sm font-bold text-white font-mono">{cb.recommendedSetsCount} ชุด</div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-slate-400">งบแนะนำ/งวด</div>
-                  <div className="text-sm font-bold text-amber-300 font-mono">{cb.recommendedBudgetBaht} บ.</div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-slate-400">เสถียรภาพ 200 งวด</div>
-                  <div className="text-sm font-bold text-emerald-300 font-mono">{prediction.consistencyScore}/100</div>
-                </div>
-              </div>
-            </div>
-
-            {/* Backup 3-Toad & 2-Back */}
-            <div className="rounded-2xl bg-slate-950/70 border border-slate-800 p-4 space-y-2.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-slate-200">ชุดประคองทุน (3 ตัวโต๊ด & 2 ตัวท้าย)</span>
-                <span className="text-slate-400 font-mono tabular-nums">
-                  เข้า/เฉียด {prediction.nearMissOrWinRate200}%
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <div>
-                  <div className="text-[11px] text-slate-400 mb-1">3 ตัวโต๊ดกันพลาด</div>
-                  <div className="flex flex-wrap gap-1.5 font-mono">
-                    {prediction.backupThreeToad.map((t) => (
-                      <span key={t} className="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-sky-300 font-semibold">
-                        {t}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-slate-400 mb-1">2 ตัวท้ายประคองพอร์ต</div>
-                  <div className="flex flex-wrap gap-1.5 font-mono">
-                    {prediction.backupTwoBack.map((b) => (
-                      <span key={b} className="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-emerald-300 font-semibold">
-                        {b}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Dual-Window Momentum (60% 7-Draw vs 40% 200-Draw) & Anchor Digits */}
-      {prediction.dualWindowMomentum && (
-        <div className="rounded-2xl bg-slate-900/75 border border-slate-800 p-5 sm:p-6 space-y-4">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-800 pb-4">
-            <div className="space-y-1">
-              <div className="text-xs font-medium text-emerald-400">
-                Dual-Window Momentum · 60% ระยะสั้น ({prediction.dualWindowMomentum.recentWindowDraws} งวด) + 40% ฐานสถิติ ({prediction.dualWindowMomentum.longWindowDraws} งวด)
-              </div>
-              <h2 className="text-lg font-bold text-white">
-                ตารางจับเลขไหล & ล็อกเลขยืนพื้น (Anchor Digits) · Pure Math 100%
-              </h2>
-              <p className="text-xs text-slate-400">
-                {prediction.dualWindowMomentum.summaryNote}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-4 text-xs font-mono tabular-nums shrink-0">
-              <div>
-                <div className="text-[11px] text-slate-400 font-sans">Top 3 ({prediction.dualWindowMomentum.recentWindowDraws} งวดล่าสุด)</div>
-                <div className="text-sm font-bold text-sky-300">
-                  {prediction.dualWindowMomentum.recent7TopDigitsOverall.join(' · ')}
-                </div>
-              </div>
-              <div className="h-7 w-px bg-slate-800" aria-hidden="true" />
-              <div>
-                <div className="text-[11px] text-slate-400 font-sans">Top 3 ({prediction.dualWindowMomentum.longWindowDraws} งวดหลัก)</div>
-                <div className="text-sm font-bold text-slate-200">
-                  {prediction.dualWindowMomentum.long200TopDigitsOverall.join(' · ')}
-                </div>
-              </div>
-              <div className="h-7 w-px bg-slate-800" aria-hidden="true" />
-              <div>
-                <div className="text-[11px] text-slate-400 font-sans">เลขยืนพื้นรวม</div>
-                <div className="text-sm font-bold text-amber-300">
-                  {prediction.dualWindowMomentum.anchorDigitsOverall.length > 0
-                    ? prediction.dualWindowMomentum.anchorDigitsOverall.join(' · ')
-                    : 'ไม่มีเลขชน Top 3 ซ้ำ'}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 divide-y sm:divide-y-0 lg:divide-x divide-slate-800/90 tabular-nums">
-            {prediction.dualWindowMomentum.perPositionSummary.map((posItem, idx) => (
-              <div key={posItem.positionIndex} className={idx > 0 ? 'pt-3 sm:pt-0 lg:pl-4 space-y-2' : 'space-y-2'}>
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-white">{posItem.positionLabel}</span>
-                  {posItem.anchorDigits.length > 0 ? (
-                    <span className="font-mono font-bold text-amber-300">
-                      ยืนพื้น {posItem.anchorDigits.join(',')} · ล็อก {posItem.lockedSetCount}/4 ชุด
-                    </span>
-                  ) : (
-                    <span className="text-slate-500">ไม่มีเลขยืนพื้นเฉพาะหลัก</span>
-                  )}
-                </div>
-                <div className="flex items-center justify-between text-xs font-mono">
-                  <span className="text-slate-400 font-sans">7 งวด (60%):</span>
-                  <span className="text-sky-300 font-semibold">{posItem.recent7Top3.join(' · ')}</span>
-                </div>
-                <div className="flex items-center justify-between text-xs font-mono">
-                  <span className="text-slate-400 font-sans">200 งวด (40%):</span>
-                  <span className="text-slate-200 font-semibold">{posItem.long200Top3.join(' · ')}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Strategy Output: Win-4 -> 24 Sets + 4 Focus Sets (BAAC/GSB) OR 4D Diverse Sniper Sets */}
-      {isWin4Mode ? (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-amber-400" />
-                <span>4 ชุดเน้นหลัก + แตก 3 ตัว 24 ชุด ({prediction.lotteryName})</span>
-              </h2>
-              <p className="text-xs text-slate-400">
-                แกนวิน 4 ตัว ({prediction.win4Breakdown.coreDigits4.join(' - ')}) แตก 3 ตัวตรง 24 ชุด (ไม่รวมเบิ้ล/หาม) เล่นร่วมกับ 4 ชุดเน้นเพื่อคุมทุนและเพิ่มกำไรเมื่อเข้าตัวหลัก
-              </p>
-            </div>
-            <div className="text-xs text-slate-400 font-mono tabular-nums">
-              เรทบาทละ 1,000 · จุดคุ้มทุน 24 ชุด: 1 ใน 41 งวด
-            </div>
-          </div>
-
-          {/* 4 Focus Sets (4 ชุดเน้น) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {prediction.win4Breakdown.threeDigitStraightSets.map((num3, idx) => {
-              const rank = idx + 1;
-              const isActiveUnderScaling =
-                cb.recommendedSetsCount === 0 ? false : rank <= cb.recommendedSetsCount;
-              const toadRef = prediction.win4Breakdown.threeDigitToadSets[idx] || '-';
-              const setConfidence = prediction.sniperSets[idx]?.confidence || Math.max(80, 94 - idx * 3);
-
-              return (
-                <div
-                  key={`${num3}-${idx}`}
-                  className={`rounded-2xl border p-5 space-y-3 transition-colors ${
-                    isActiveUnderScaling
-                      ? 'bg-slate-900/80 border-amber-500/40'
-                      : 'bg-slate-950/50 border-slate-800/70 opacity-65'
-                  }`}
-                >
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-slate-200">
-                      ชุดเน้นที่ {rank}{' '}
-                      {rank === 1 && cb.status === 'yellow_nearmiss' && '· เม็ดเดียวประคองพอร์ต'}
-                      {rank === 1 && cb.status === 'normal' && '· เม็ดเดียวเน้น'}
-                      {cb.status === 'yellow_nearmiss' && rank > 1 && '· งดเล่นชั่วคราว'}
-                    </span>
-                    <span className="font-mono font-bold text-amber-300 tabular-nums">
-                      {setConfidence}%
-                    </span>
-                  </div>
-
-                  <div className="text-3xl font-mono font-extrabold tracking-[0.22em] text-amber-300 tabular-nums">
-                    {num3}
-                  </div>
-
-                  <div className="flex items-center justify-between text-[11px] text-slate-400 font-mono tabular-nums pt-1 border-t border-slate-800/80">
-                    <span>กลุ่มโต๊ด: <strong className="text-sky-300">{toadRef}</strong></span>
-                    <span>2 ตัวท้าย: <strong className="text-emerald-300">{num3.slice(-2)}</strong></span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* All 24 Straight Sets (แตก 3 ตัว 24 ชุด) + Optional Backup Strip */}
-          <div className="rounded-2xl bg-slate-900/75 border border-slate-800 p-5 space-y-5">
-            <div className="space-y-3">
+        {/* Centerpiece Grid: Left (Focus 2D + Win-6 Core) | Right (Portfolio Status 3-Draw Guard) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+          {/* Left: ชุดเลขเด่น 2 ตัว & แกนวิน 6 หลัก */}
+          <div className="lg:col-span-7 bg-slate-950/70 border border-slate-800 rounded-2xl p-5 sm:p-6 flex flex-col justify-between space-y-5">
+            <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="text-sm font-bold text-white">
-                    แตก 3 ตัวตรงครบ 24 ชุด (ไม่รวมเบิ้ล/หาม · จัดเรียงตามคะแนนสถิติ & 22 แหล่ง)
-                  </div>
-                  <div className="text-xs text-slate-400">
-                    กรอบสีทอง = 4 ชุดเน้นหลักสำหรับอัดน้ำหนักเพิ่ม · อีก 20 ชุดเป็นชุดคลุมกันพลาดจากแกนวิน {prediction.win4Breakdown.coreDigits4.join('-')}
-                  </div>
+                <div className="flex items-center gap-2 text-sm font-semibold text-amber-300">
+                  <Target className="w-4 h-4 shrink-0" />
+                  <span>ชุดเลขเด่น 2 ตัว (เน้นกลับหน้า-หลัง · ไม่ปักหลัก)</span>
                 </div>
                 <button
                   type="button"
-                  onClick={handleCopy24Sets}
-                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-amber-300 flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                  onClick={() =>
+                    handleCopyGroup(focusW6.focus2DExpandedNumbers.join(','), setCopiedFocus2D)
+                  }
+                  className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-amber-300 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  {copied24Sets ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copied24Sets ? 'คัดลอกครบ 24 ชุดแล้ว' : 'คัดลอกทั้ง 24 ชุด'}</span>
+                  {copiedFocus2D ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {copiedFocus2D
+                      ? 'คัดลอก 2 ตัวเด่นแล้ว'
+                      : `คัดลอก 2 ตัวเด่น (${focusW6.focus2DExpandedNumbers.length} หาง)`}
+                  </span>
                 </button>
               </div>
 
-              <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-2 font-mono tabular-nums">
-                {prediction.win4Breakdown.threeDigitStraight24Sets.map((num3, idx) => {
-                  const isFocus = prediction.win4Breakdown.threeDigitStraightSets.includes(num3);
+              {/* Top 5 Starred Focus 2D Pairs (ชุดเน้นติดดาว 5 คู่) */}
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 tabular-nums">
+                {starred5Pairs.map((pair, idx) => {
+                  const isPrimary = idx < 2;
+                  const pairText =
+                    pair.straightPair === pair.reversePair
+                      ? pair.straightPair
+                      : `${pair.straightPair} / ${pair.reversePair}`;
+                  const pairConf = Math.min(96, Math.round(74 + pair.top5Votes * 4 + Math.min(6, pair.score * 0.05)));
                   return (
                     <div
-                      key={`${num3}-${idx}`}
-                      className={`py-2 px-1 rounded-lg border text-center transition-colors ${
-                        isFocus
-                          ? 'bg-amber-500/15 border-amber-400/70 text-amber-300 font-extrabold'
-                          : 'bg-slate-950 border-slate-800 text-slate-200 font-semibold'
+                      key={`${pair.straightPair}-${idx}`}
+                      className={`rounded-xl border p-3 text-center space-y-1 ${
+                        isPrimary
+                          ? 'bg-gradient-to-b from-amber-500/20 to-amber-500/5 border-amber-400/60'
+                          : 'bg-slate-900/90 border-slate-700'
                       }`}
                     >
-                      <div className="text-sm tracking-wider">{num3}</div>
-                      <div className="text-[10px] font-sans text-slate-400">
-                        {isFocus ? '★ เน้น' : `#${idx + 1}`}
+                      <div className="text-[11px] font-medium text-amber-200">
+                        {isPrimary ? `★ เด่นหลัก #${idx + 1}` : `★ ติดดาว #${idx + 1}`}
+                      </div>
+                      <div
+                        className={`font-mono font-extrabold tracking-wide ${
+                          isPrimary ? 'text-xl sm:text-2xl text-amber-300' : 'text-lg sm:text-xl text-white'
+                        }`}
+                      >
+                        {pairText}
+                      </div>
+                      <div className="text-[10px] font-mono text-emerald-300">
+                        มั่นใจ {pairConf}% · ชน {pair.top5Votes}/5
                       </div>
                     </div>
                   );
@@ -711,664 +577,665 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-4 border-t border-slate-800">
-              <div className="lg:col-span-7 space-y-2">
-                <div className="text-xs font-semibold text-slate-200">
-                  ตัวเลือกประคองทุน: วิน 2 ตัว 12 หาง (ไม่รวมเบิ้ล)
-                </div>
-                <div className="grid grid-cols-4 sm:grid-cols-6 gap-2 font-mono tabular-nums">
-                  {prediction.win4Breakdown.twoDigitNoDouble12.map((two) => (
-                    <div
-                      key={two}
-                      className="py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-center text-xs font-bold text-emerald-300"
-                    >
-                      {two}
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="lg:col-span-5 space-y-4 lg:border-l lg:border-slate-800 lg:pl-5">
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-slate-200 flex items-center gap-1.5">
-                      <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                      <span>ชุดกันเบิ้ล / หาม 3 ตัว (จากแกนวิน)</span>
-                    </span>
-                    <span
-                      className={`text-[11px] font-mono tabular-nums font-semibold ${
-                        prediction.win4Breakdown.isDoubleRiskElevated
-                          ? 'text-amber-300'
-                          : 'text-slate-400'
-                      }`}
-                    >
-                      {prediction.win4Breakdown.isDoubleRiskElevated
-                        ? `⚠ รอบเบิ้ลมาแรง (เว้น ${prediction.win4Breakdown.doubleGapDraws} งวด · ${prediction.win4Breakdown.recentDoubleRatePct}%)`
-                        : `สถิติเบิ้ล 20 งวด: ${prediction.win4Breakdown.recentDoubleRatePct}%`}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-4 gap-2 font-mono tabular-nums">
-                    {prediction.win4Breakdown.threeDigitDoubleHedgeSets.map((dbl3) => (
-                      <div
-                        key={dbl3}
-                        className={`py-1.5 rounded-lg border text-center text-xs font-bold ${
-                          prediction.win4Breakdown.isDoubleRiskElevated
-                            ? 'bg-amber-500/15 border-amber-400/50 text-amber-300'
-                            : 'bg-slate-950 border-slate-800 text-amber-200'
-                        }`}
-                      >
-                        {dbl3}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-2 pt-2 border-t border-slate-800/80">
-                  <div className="text-xs font-semibold text-slate-200">
-                    3 ตัวโต๊ด 4 ชุด & กันเบิ้ล 2 ตัว 4 หาง
-                  </div>
-                  <div className="grid grid-cols-4 gap-2 font-mono tabular-nums">
-                    {prediction.win4Breakdown.threeDigitToadSets.map((toad) => (
-                      <div
-                        key={toad}
-                        className="py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-center text-xs font-bold text-sky-300"
-                      >
-                        {toad}
-                      </div>
-                    ))}
-                    {prediction.win4Breakdown.twoDigitDoubles4.map((dbl) => (
-                      <div
-                        key={dbl}
-                        className="py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-center text-xs font-semibold text-slate-300"
-                      >
-                        {dbl}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-4">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-amber-400" />
-                <span>ชุด 4 ตัวหัวกะทิ Diverse Sniper (เลือกแสดง {budgetSetsCount} ชุด · {budgetSetsCount * 120} บ.)</span>
-              </h2>
-              <p className="text-xs text-slate-400">
-                ให้น้ำหนัก 60% จาก 7 งวดล่าสุด + 40% จาก 200 งวด ร่วมกับโหวต 22 แหล่ง · ปรับงบลงทุนได้ 1 ถึง 12 ชุด (ค่าเริ่มต้น 3 ชุด 360 บ.)
-              </p>
-            </div>
-            <div className="text-xs text-slate-400 font-mono tabular-nums shrink-0">
-              โซนผลรวมเด่น: {prediction.stats.optimalSumMin}–{prediction.stats.optimalSumMax} ({prediction.stats.optimalSumHitRate}%)
-            </div>
-          </div>
-
-          {/* Budget Mode Selector */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-slate-400 mr-1">เลือกระดับงบ (ชุดละ 120 บ.):</span>
-            {BUDGET_MODE_OPTIONS.map((opt) => {
-              const isSelected = budgetSetsCount === opt.count;
-              return (
+            {/* Win-6 Core Strip with Lowest-Stat Digit Highlight & Win-5 Trim Toggle */}
+            <div className="pt-4 border-t border-slate-800 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-emerald-300">
+                  แกนวิน 6 หลัก (C(6,3)=20 โต๊ด · ไฮไลต์สีแดง = สถิติต่ำสุดตัดเหลือวิน 5 หลักได้)
+                </span>
                 <button
-                  key={opt.count}
                   type="button"
-                  onClick={() => setBudgetSetsCount(opt.count)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
-                    isSelected
-                      ? 'bg-amber-500 text-slate-950'
-                      : 'bg-slate-900 border border-slate-800 text-slate-300 hover:text-white'
+                  onClick={() => setWinPoolMode((prev) => (prev === 'win6' ? 'win5' : 'win6'))}
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    winPoolMode === 'win5'
+                      ? 'bg-rose-500/20 border-rose-400 text-rose-200'
+                      : 'bg-slate-900 border-rose-500/40 text-rose-300 hover:bg-rose-950/40'
                   }`}
                 >
-                  {opt.label}
+                  {winPoolMode === 'win5'
+                    ? `กำลังใช้วิน 5 หลัก (ตัด ${lowestStatDigit} ออก · กดเพื่อกลับเป็น 6 หลัก)`
+                    : `ตัดเลข ${lowestStatDigit} (สถิติต่ำสุด) → เหลือวิน 5 หลัก (10 โต๊ด)`}
                 </button>
-              );
-            })}
-          </div>
-
-          <div
-            className={`grid gap-4 ${
-              budgetSetsCount === 1
-                ? 'grid-cols-1 max-w-md'
-                : budgetSetsCount === 3
-                  ? 'grid-cols-1 sm:grid-cols-3'
-                  : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
-            }`}
-          >
-            {activeSniperSets.map((setItem) => {
-              const isHighlightedUnderCircuitBreaker =
-                cb.status === 'red_pause'
-                  ? false
-                  : cb.status === 'yellow_nearmiss'
-                    ? setItem.rank === 1
-                    : true;
-
-              return (
-                <div
-                  key={setItem.rank}
-                  className={`rounded-2xl border p-5 space-y-3 transition-colors ${
-                    isHighlightedUnderCircuitBreaker
-                      ? 'bg-slate-900/80 border-slate-700'
-                      : 'bg-slate-950/50 border-slate-800/70 opacity-70'
-                  }`}
-                >
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-slate-300">
-                      ชุดที่ {setItem.rank}{' '}
-                      {cb.status === 'yellow_nearmiss' && setItem.rank === 1 && '· เม็ดเดียวประคองพอร์ต'}
-                      {cb.status === 'yellow_nearmiss' && setItem.rank > 1 && '· สำรองประคอง'}
-                    </span>
-                    <span className="font-mono font-bold text-amber-300 tabular-nums">
-                      {setItem.confidence}%
-                    </span>
-                  </div>
-
-                  <div className="text-3xl font-mono font-extrabold tracking-[0.18em] text-white tabular-nums">
-                    {setItem.number4D}
-                  </div>
-
-                  <div className="flex items-center gap-3 text-[11px] text-slate-400 font-mono tabular-nums">
-                    <span>รวม {setItem.sum}</span>
-                    <span>·</span>
-                    <span>คู่:คี่ {setItem.evenOddRatio}</span>
-                    <span>·</span>
-                    <span>สูง:ต่ำ {setItem.highLowRatio}</span>
-                  </div>
-
-                  <p className="text-xs text-slate-300 leading-relaxed pt-1 border-t border-slate-800/80">
-                    {setItem.rationale}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Hedging Breakdown Panel (แตกชุดกันทุน 3 ตัวเน้น ตัดหน้า-ตัดหลัง & 2 ตัวเด่น หน้า-ท้าย) */}
-      {prediction.hedgingBreakdown && (
-        <div className="rounded-2xl bg-slate-900/75 border border-slate-800 p-5 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
-            <div>
-              <div className="text-xs font-medium text-sky-400">
-                Hedging Breakdown · สกัดจาก {activeSniperSets.length} ชุดที่เลือก ({activeSniperSets.slice(0, 6).map((s) => s.number4D).join(' · ')}{activeSniperSets.length > 6 ? ' ...' : ''})
               </div>
-              <h2 className="text-lg font-bold text-white">
-                แตกชุดกันทุน: ชุด 3 ตัวเน้น (ตัดหน้า-ตัดหลัง) &amp; ชุด 2 ตัวเด่น (หน้า-ท้าย)
-              </h2>
-            </div>
-            <button
-              type="button"
-              onClick={handleCopyHedgeSets}
-              className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-amber-300 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              {copiedHedge ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copiedHedge ? 'คัดลอกชุดกันทุนแล้ว' : 'คัดลอกชุดกันทุน'}</span>
-            </button>
-          </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:divide-x divide-slate-800 tabular-nums">
-            {/* 3 ตัวเน้น (ตัดหน้า-ตัดหลัง) */}
-            <div className="space-y-3">
-              <div className="text-xs font-semibold text-sky-300">
-                ชุด 3 ตัวเน้น (กันหลุด 4 ตัวตรง)
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <div className="text-[11px] text-slate-400">ตัดหน้า 3 ตัว (ABC)</div>
-                  <div className="flex flex-wrap gap-2 font-mono">
-                    {activeHedging.threeDigitFront.map((num3) => (
-                      <span
-                        key={`f3-${num3}`}
-                        className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-sm font-bold text-sky-300"
-                      >
-                        {num3}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <div className="space-y-1.5">
-                  <div className="text-[11px] text-slate-400">ตัดหลัง 3 ตัว (BCD)</div>
-                  <div className="flex flex-wrap gap-2 font-mono">
-                    {activeHedging.threeDigitBack.map((num3) => (
-                      <span
-                        key={`b3-${num3}`}
-                        className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-sm font-bold text-amber-300"
-                      >
-                        {num3}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* 2 ตัวเด่น (หน้า-ท้าย) */}
-            <div className="space-y-3 lg:pl-6">
-              <div className="text-xs font-semibold text-emerald-300">
-                ชุด 2 ตัวเด่น (เล่นกันทุนหน้า-ท้าย)
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <div className="text-[11px] text-slate-400">2 ตัวหน้า (AB)</div>
-                  <div className="flex flex-wrap gap-2 font-mono">
-                    {activeHedging.twoDigitFront.map((num2) => (
-                      <span
-                        key={`f2-${num2}`}
-                        className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-sm font-bold text-emerald-300"
-                      >
-                        {num2}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <div className="space-y-1.5">
-                  <div className="text-[11px] text-slate-400">2 ตัวท้าย (CD)</div>
-                  <div className="flex flex-wrap gap-2 font-mono">
-                    {activeHedging.twoDigitBack.map((num2) => (
-                      <span
-                        key={`b2-${num2}`}
-                        className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-sm font-bold text-amber-200"
-                      >
-                        {num2}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 7-Digit 3D Wheeling Engine Panel (6 เลขร้อน + 1 เลขเย็นกันน็อก & Toad 35 + Smart Trim Top 60) */}
-      {prediction.wheeling3D && (
-        <div className="rounded-2xl bg-slate-900/75 border border-slate-800 p-5 sm:p-6 space-y-5">
-          {/* Header + Core 7 Digits (6 Hot + 1 Cold Rebound) */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-800 pb-4">
-            <div className="space-y-1.5">
-              <div className="text-xs font-medium text-emerald-400">
-                7-Digit 3D Wheeling Engine · สูตร 6 เลขร้อน + 1 เลขเย็นกันน็อก (6 Hot + 1 Cold Rebound)
-              </div>
-              <h2 className="text-xl font-bold text-white">
-                วิน 7 หลักเป็น 3 ตัว — ชู 3 ตัวโต๊ด 35 ชุดเป็นตัวทำกำไรหลัก (พร้อมตรง Smart Trim Top 60 &amp; กันเบิ้ล 15)
-              </h2>
-              <p className="text-xs text-slate-400 font-mono tabular-nums">
-                6 เลขร้อน Dual-Window (60/40) + 1 เลขเย็นกันน็อกที่ห่าง 3 ตัวท้ายนานสุดใน 20 งวด (ห่าง {prediction.wheeling3D.coldReboundGapDraws} งวด) | Smart Trim ตัดเฉพาะ Sum &lt; 6/&gt; 24 และเลขตอง เหลือ {prediction.wheeling3D.filterFunnel.afterLayer2SumParityCount} ชุด → Top {prediction.wheeling3D.filterFunnel.selectedSmartTrimCount} ชุด
-              </p>
-            </div>
-
-            <div className="space-y-2 shrink-0">
-              <div className="text-[11px] text-slate-400 lg:text-right">
-                Top 3 เบิ้ล: <span className="font-mono font-bold text-amber-300">{prediction.wheeling3D.top3Digits.join(' ')}</span> · เลขเย็นกันน็อก: <span className="font-mono font-bold text-sky-300">{prediction.wheeling3D.coldReboundDigit} (ห่าง {prediction.wheeling3D.coldReboundGapDraws} งวด)</span>
-              </div>
-              <div className="flex flex-wrap items-center lg:justify-end gap-2 font-mono tabular-nums">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] font-sans font-semibold text-amber-300/90 mr-0.5">6 เลขร้อน</span>
-                  {(prediction.wheeling3D.hotDigits6?.length ? prediction.wheeling3D.hotDigits6 : prediction.wheeling3D.coreDigits7.slice(0, 6)).map((d) => {
-                    const isTop3 = prediction.wheeling3D.top3Digits.includes(d);
-                    return (
-                      <span
-                        key={`hot6-${d}`}
-                        className={`w-9 h-9 rounded-lg border flex items-center justify-center text-base font-extrabold ${
-                          isTop3
-                            ? 'bg-amber-500/15 border-amber-500/45 text-amber-300'
-                            : 'bg-slate-950 border-slate-700 text-white'
+              <div className="grid grid-cols-6 gap-2 sm:gap-3 font-mono tabular-nums">
+                {focusW6.win6CoreDigits.map((dg) => {
+                  const statItem = focusW6.win6DigitStats?.find((s) => s.digit === dg);
+                  const rank =
+                    statItem?.rank ??
+                    focusW6.win6CoreDigitsRanked.indexOf(dg) + 1;
+                  const isLowest = dg === lowestStatDigit;
+                  const isCut = isLowest && winPoolMode === 'win5';
+                  return (
+                    <div key={`w6-${dg}`} className="text-center space-y-1">
+                      <div
+                        className={`h-14 sm:h-16 rounded-xl flex items-center justify-center text-2xl sm:text-3xl font-extrabold border transition-all ${
+                          isCut
+                            ? 'bg-slate-950/50 text-rose-400/50 border-rose-500/40 border-dashed line-through'
+                            : isLowest
+                              ? 'bg-rose-950/35 text-rose-300 border-rose-400/70 border-dashed'
+                              : rank <= 3
+                                ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 border-amber-300'
+                                : 'bg-slate-900 text-amber-300 border-amber-500/40'
                         }`}
                       >
-                        {d}
-                      </span>
+                        {dg}
+                      </div>
+                      <div
+                        className={`text-[10px] font-sans ${
+                          isLowest ? 'text-rose-300 font-semibold' : 'text-slate-400'
+                        }`}
+                      >
+                        {isCut
+                          ? 'ตัดออก (วิน 5)'
+                          : isLowest
+                            ? `ต่ำสุด #6`
+                            : rank <= 3
+                              ? `เด่น #${rank}`
+                              : `อันดับ #${rank}`}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-slate-400 font-mono tabular-nums">
+                <span>
+                  4D/3D อ้างอิงสำรอง:{' '}
+                  <strong className="text-slate-200">
+                    {isWin4Mode
+                      ? `${prediction.win4Breakdown.coreDigits4.join('-')} (${prediction.win4Breakdown.megaThreeStraight})`
+                      : prediction.superNumber4D}
+                  </strong>
+                </span>
+                {w3Bt && (
+                  <span className="font-mono text-slate-300">
+                    Backtest {w3Bt.totalEvaluated} งวด: โต๊ด 20 ชุด{' '}
+                    <strong className="text-emerald-300">{w3Bt.win6Toad20WinRatePercent ?? 0}%</strong> · รวมเข้าเป้า{' '}
+                    <strong className="text-amber-300">{w3Bt.primaryCombinedWinRatePercent ?? 0}%</strong>
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Right: สถานะพอร์ต (3-Draw Lookback Guard + Recalculate All Stats) + Top 5/22 Summary */}
+          <div className="lg:col-span-5 flex flex-col justify-between space-y-4">
+            <div className={`rounded-2xl border p-5 space-y-3.5 ${cbVisual.box}`}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  {cbVisual.icon}
+                  <div className="space-y-1 min-w-0">
+                    <div className={`text-xs font-semibold ${cbVisual.label}`}>
+                      สถานะพอร์ต (ตรวจ 2 ตัวบน-ล่าง / 3 ตัวโต๊ด วิน 6 หลัก · 3 งวดล่าสุด)
+                    </div>
+                    <div className={`text-base font-extrabold ${cbVisual.title}`}>
+                      {cb.statusTitle}
+                    </div>
+                    <p className="text-xs text-slate-200/90 leading-relaxed">
+                      {cb.defensiveRecommendation}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* 3 Recent Draws Visual Strip */}
+              <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] text-slate-300">
+                  <span>ผล 3 งวดล่าสุด (ใหม่ → เก่า)</span>
+                  <span className="font-mono tabular-nums font-semibold">
+                    หลุดต่อเนื่อง {cb.consecutiveMisses} งวด
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 font-mono tabular-nums text-xs">
+                  {[0, 1, 2].map((idx) => {
+                    const res = recent3Results[idx];
+                    const label =
+                      res === 'win'
+                        ? 'เข้าเป้า'
+                        : res === 'near_miss'
+                          ? 'เฉียด'
+                          : res === 'cold_miss'
+                            ? 'หลุด'
+                            : '-';
+                    const cls =
+                      res === 'win'
+                        ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                        : res === 'near_miss'
+                          ? 'bg-amber-500/20 border-amber-500/45 text-amber-300'
+                          : 'bg-rose-500/20 border-rose-500/50 text-rose-300';
+                    return (
+                      <div key={idx} className={`rounded-lg border px-2.5 py-1.5 text-center ${cls}`}>
+                        <div className="text-[10px] opacity-80">งวดล่าสุด -{idx + 1}</div>
+                        <div className="font-bold">{label}</div>
+                      </div>
                     );
                   })}
                 </div>
-                <span className="text-slate-600 text-xs font-bold">+</span>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] font-sans font-semibold text-sky-300">1 กันน็อก</span>
-                  <span
-                    title={`เลขเย็นกันน็อก (ห่างรางวัล 3 ตัวท้าย ${prediction.wheeling3D.coldReboundGapDraws} งวด)`}
-                    className="w-9 h-9 rounded-lg border bg-sky-500/15 border-sky-400/60 text-sky-300 flex items-center justify-center text-base font-extrabold"
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-800/80 text-center tabular-nums">
+                <div>
+                  <div className="text-[11px] text-slate-400">งวดถัดไป</div>
+                  <div className="text-sm font-bold text-white font-mono">
+                    {cb.status === 'red_pause' ? 'งดลงทุน' : `${cb.recommendedSetsCount} ชุด`}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-slate-400">งบแนะนำ/งวด</div>
+                  <div
+                    className={`text-sm font-bold font-mono ${
+                      cb.status === 'red_pause' ? 'text-rose-300' : 'text-amber-300'
+                    }`}
                   >
-                    {prediction.wheeling3D.coldReboundDigit}
+                    {cb.recommendedBudgetBaht} บ.
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-slate-400">เสถียรภาพ 200 งวด</div>
+                  <div className="text-sm font-bold text-emerald-300 font-mono">
+                    {prediction.consistencyScore}/100
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={handleRecalculateStats}
+                  disabled={isRecalculating}
+                  className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-emerald-300 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3 h-3 ${isRecalculating ? 'animate-spin' : ''}`} />
+                  <span>
+                    {isRecalculating ? 'กำลังคำนวณใหม่...' : 'คำนวณสถิติย้อนหลังใหม่ทั้งหมด'}
                   </span>
-                </div>
+                </button>
+                {recalcNotice && (
+                  <span className="text-[11px] text-emerald-300 font-medium">
+                    {recalcNotice}
+                  </span>
+                )}
               </div>
             </div>
-          </div>
 
-          {/* 200-Draw Backtest Comparison Strip */}
-          {prediction.wheeling3DBacktest && (
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 lg:divide-x divide-slate-800 border-b border-slate-800 pb-5 tabular-nums">
-              <div className="space-y-1">
-                <div className="text-xs text-slate-400">
-                  โต๊ด 35 ชุด · 6 ร้อน+1 เย็น ({prediction.wheeling3DBacktest.totalEvaluated} งวด)
-                </div>
-                <div className="text-2xl font-mono font-extrabold text-emerald-400">
-                  {prediction.wheeling3DBacktest.toad35WinRatePercent}%
-                </div>
-                <div className="text-[11px] text-slate-300 font-mono">
-                  เข้า {prediction.wheeling3DBacktest.toad35HitCount}/{prediction.wheeling3DBacktest.totalEvaluated} · ทุน 35฿/จ่าย 150฿ สุทธิ{' '}
-                  <span className={prediction.wheeling3DBacktest.toad35NetProfitBaht >= 0 ? 'text-emerald-300' : 'text-rose-300'}>
-                    {prediction.wheeling3DBacktest.toad35NetProfitBaht >= 0 ? '+' : ''}
-                    {prediction.wheeling3DBacktest.toad35NetProfitBaht.toLocaleString()} บ.
-                  </span>{' '}
-                  (ROI {prediction.wheeling3DBacktest.toad35RoiPercent >= 0 ? '+' : ''}{prediction.wheeling3DBacktest.toad35RoiPercent}%)
-                </div>
-              </div>
-
-              <div className="space-y-1 lg:pl-5">
-                <div className="text-xs text-slate-400">
-                  เทียบสูตรเดิม 7 เลขร้อนล้วน ({prediction.wheeling3DBacktest.totalEvaluated} งวด)
-                </div>
-                <div className="text-2xl font-mono font-extrabold text-sky-300">
-                  {prediction.wheeling3DBacktest.hot7BaselineWinRatePercent}%
-                </div>
-                <div className="text-[11px] text-amber-300 font-mono">
-                  เข้า {prediction.wheeling3DBacktest.hot7BaselineHitCount} งวด (สุทธิ {prediction.wheeling3DBacktest.hot7BaselineNetProfitBaht >= 0 ? '+' : ''}{prediction.wheeling3DBacktest.hot7BaselineNetProfitBaht.toLocaleString()} บ.) · ต่าง {prediction.wheeling3DBacktest.hotColdVsHot7DeltaPercent >= 0 ? '+' : ''}{prediction.wheeling3DBacktest.hotColdVsHot7DeltaPercent}%
-                </div>
-              </div>
-
-              <div className="space-y-1 lg:pl-5">
-                <div className="text-xs text-slate-400">
-                  3 ตัวกันเบิ้ล 15 ชุด
-                </div>
-                <div className="text-2xl font-mono font-extrabold text-amber-300">
-                  {prediction.wheeling3DBacktest.double15WinRatePercent}%
-                </div>
-                <div className="text-[11px] text-slate-400 font-mono">
-                  เข้าตรง {prediction.wheeling3DBacktest.double15HitCount}/{prediction.wheeling3DBacktest.totalEvaluated} งวด
-                </div>
-              </div>
-
-              <div className="space-y-1 lg:pl-5">
-                <div className="text-xs text-slate-400">
-                  รวมโต๊ด 35 + กันเบิ้ล 15 ชุด
-                </div>
-                <div className="text-2xl font-mono font-extrabold text-white">
-                  {prediction.wheeling3DBacktest.combined3DWinRatePercent}%
-                </div>
-                <div className="text-[11px] text-slate-400 font-mono">
-                  รวม {prediction.wheeling3DBacktest.combined3DHitCount} งวด (เทียบ 4D {prediction.wheeling3DBacktest.sniper4DWinRatePercent}%)
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Group 1: ตัวทำกำไรหลัก — 3 ตัวโต๊ด 35 ชุด (7x5 Grid + Comma Copy) */}
-          <div className="rounded-xl bg-emerald-950/20 border border-emerald-500/35 p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="space-y-0.5">
-                <div className="text-[11px] font-bold text-emerald-400">
-                  กลยุทธ์หลักสำหรับเล่นจริง (Main Profit Strategy · ไม่สนตำแหน่ง)
-                </div>
-                <h3 className="text-sm sm:text-base font-bold text-white">
-                  1. ชุด 3 ตัวโต๊ด 35 ชุด (ไม่ซ้ำหลัก C(7,3) · แถวละ 5 ชุด)
-                </h3>
-                <p className="text-[11px] text-slate-300">
-                  ขอแค่เลข 3 ตัวมาครบในวงเลขเด่น 7 หลัก ก็เข้าเป้าทันทีโดยไม่สนตำแหน่งและไม่ตัดเลขดับประจำหลัก
-                  {prediction.wheeling3DBacktest && (
-                    <span className="font-mono text-emerald-300">
-                      {' '}· Backtest {prediction.wheeling3DBacktest.totalEvaluated} งวด เข้า {prediction.wheeling3DBacktest.toad35HitCount} งวด ({prediction.wheeling3DBacktest.toad35WinRatePercent}%)
-                    </span>
-                  )}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleCopyWheelingGroup('toad35')}
-                className="px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-xs font-bold text-slate-950 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                {copiedToad35 ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>
-                  {copiedToad35 ? 'คัดลอก 3 ตัวโต๊ด 35 ชุดแล้ว' : 'คัดลอก 3 ตัวโต๊ด 35 ชุด (คั่นด้วย ,)'}
+            {/* Dynamic Top-5 of 22 Sources Quick Card */}
+            <div className="rounded-2xl bg-slate-950/70 border border-slate-800 p-4 space-y-2.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-sky-300">
+                  Dynamic Weighting · 5 แหล่งแม่นสุด (ใน {dynTop5.evalWindowDraws} งวดล่าสุด)
                 </span>
-              </button>
-            </div>
-            <div className="grid grid-cols-5 gap-2 font-mono tabular-nums">
-              {prediction.wheeling3D.toad35Sets.map((num3) => (
-                <div
-                  key={`toad35-${num3}`}
-                  className="py-2 rounded-lg bg-slate-950 border border-emerald-500/25 text-center text-sm font-bold text-emerald-300"
-                >
-                  {num3}
-                </div>
-              ))}
-            </div>
-            <div className="rounded-lg bg-slate-950/90 border border-slate-800 px-3 py-2 space-y-1">
-              <div className="text-[11px] text-slate-400">
-                รูปแบบ 3 ตัวโต๊ด 35 ชุดพร้อมวาง (คั่นด้วย , ไม่มีช่องว่าง):
+                <span className="text-slate-400 font-mono tabular-nums">
+                  ตัด {dynTop5.mutedCount} แหล่งออกชั่วคราว
+                </span>
               </div>
-              <div className="font-mono text-xs text-emerald-200 break-all select-all tabular-nums">
-                {prediction.wheeling3D.toad35Sets.join(',')}
+              <div className="space-y-1.5 text-xs">
+                {activeTop5SourcesList.slice(0, 5).map((src, idx) => (
+                  <div
+                    key={src.id}
+                    className="flex items-center justify-between gap-2 py-1 border-b border-slate-800/70 last:border-b-0 tabular-nums"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-mono text-[11px] text-amber-300 font-bold shrink-0">
+                        #{idx + 1}
+                      </span>
+                      <span className="text-slate-200 truncate">{src.sourceName}</span>
+                    </div>
+                    <div className="flex items-center gap-2.5 font-mono shrink-0">
+                      <span className="text-amber-300 font-bold">{src.candidate4D}</span>
+                      <span className="text-emerald-300 text-[11px]">
+                        เข้า {src.hitsInLast7 ?? 0}/{dynTop5.evalWindowDraws} งวด
+                      </span>
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
+        </div>
+      </div>
 
-          {/* Group 2: 3 ตัวกันเบิ้ล 15 ชุด (AAB, ABA, BAA จาก Top 3) */}
-          <div className="border-t border-slate-800 pt-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-bold text-white">
-                  2. ชุด 3 ตัวกันเบิ้ล (15 ชุด · AAB, ABA, BAA จาก Top 3)
-                </h3>
-                <p className="text-[11px] text-slate-400">
-                  จับคู่เลขเบิ้ลเฉพาะตัวเลขติดอันดับ Top 3 ({prediction.wheeling3D.top3Digits.join(', ')}) ร่วมกับเลขเด่น 7 หลัก 5 คู่เน้น
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleCopyWheelingGroup('double15')}
-                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-sky-300 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                {copiedDouble15 ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedDouble15 ? 'คัดลอก 15 ชุดแล้ว' : 'คัดลอก 15 ชุด'}</span>
-              </button>
+      {/* 2. Primary Strategy Panel: วิน 6 หลัก (20 โต๊ด + 15 คู่ 2 ตัว + โหมดประหยัดทุน + กันเบิ้ล/กันหาม) */}
+      <div className="rounded-2xl bg-slate-900/75 border border-slate-800 p-5 sm:p-6 space-y-6">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+          <div className="space-y-1">
+            <div className="text-xs font-medium text-emerald-400">
+              Primary Focus Engine · ชุดเลขเด่น 2 ตัว &amp; วิน 6 หลัก (เน้นโต๊ด/ไม่ปักหลัก)
             </div>
-            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 font-mono tabular-nums">
-              {prediction.wheeling3D.double15Sets.map((num3) => (
-                <div
-                  key={`dbl15-${num3}`}
-                  className="py-2 rounded-lg bg-slate-950 border border-slate-800 text-center text-sm font-semibold text-sky-300"
-                >
-                  {num3}
-                </div>
-              ))}
-            </div>
+            <h2 className="text-xl font-bold text-white">
+              แตกชุดวิน 6 หลัก [{focusW6.win6CoreDigits.join(' - ')}] — โต๊ด 20 ชุด &amp; 2 ตัว 15 คู่ไม่ปักหลัก
+            </h2>
+            <p className="text-xs text-slate-400 font-mono tabular-nums">
+              {focusW6.summaryNote}
+            </p>
           </div>
-
-          {/* Group 3: วิน 3 ตัวตรง 210 ชุด & Smart Trim Top 60 + Comma-Separated Copy */}
-          <div className="border-t border-slate-800 pt-5 space-y-4">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div className="space-y-1">
-                <h3 className="text-sm font-bold text-white">
-                  3. ตัวเลือกเล่น 3 ตัวตรง: วิน 210 ชุด &amp; คัดพิเศษ Smart Trim Top {prediction.wheeling3D.smartTrim60Sets.length} ชุด
-                </h3>
-                <p className="text-[11px] text-slate-400 font-mono tabular-nums">
-                  ตัดเฉพาะผลรวมสุดโต่ง (Sum &lt; 6 หรือ &gt; 24) และเลขตอง (111, 222) แล้วจัดอันดับคะแนน Dual-Window คัด Top {prediction.wheeling3D.smartTrim60Sets.length} ชุดโดยไม่ล็อกตำแหน่งหลัก (ประหยัด {210 - prediction.wheeling3D.smartTrim60Sets.length} บ./งวด)
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <div className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setWheelingStraightMode('smart_trim')}
-                    className={`px-3 py-1.5 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                      wheelingStraightMode === 'smart_trim'
-                        ? 'bg-emerald-500 text-slate-950'
-                        : 'text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    คัดพิเศษ ({prediction.wheeling3D.smartTrim60Sets.length} ชุด · {prediction.wheeling3D.smartTrim60Sets.length} บ.)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setWheelingStraightMode('full_210')}
-                    className={`px-3 py-1.5 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                      wheelingStraightMode === 'full_210'
-                        ? 'bg-amber-500 text-slate-950'
-                        : 'text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    เต็ม 210 ชุด (210 บ.)
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* 200-Draw ROI Comparison: 210 Sets vs Smart Trim Top 60 */}
-            {prediction.wheeling3DBacktest && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:divide-x divide-slate-800 border-y border-slate-800 py-4 tabular-nums">
-                <div className="space-y-1">
-                  <div className="text-xs text-slate-400">
-                    ลงเต็ม 210 ชุด ({prediction.wheeling3DBacktest.totalEvaluated} งวด · 1 บ./ชุด)
-                  </div>
-                  <div className="flex items-baseline gap-2">
-                    <span className={`text-xl font-mono font-extrabold ${prediction.wheeling3DBacktest.full210NetProfitBaht >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                      {prediction.wheeling3DBacktest.full210NetProfitBaht >= 0 ? '+' : ''}
-                      {prediction.wheeling3DBacktest.full210NetProfitBaht.toLocaleString()} บ.
-                    </span>
-                    <span className="text-xs font-mono text-amber-300">
-                      ROI {prediction.wheeling3DBacktest.full210RoiPercent >= 0 ? '+' : ''}
-                      {prediction.wheeling3DBacktest.full210RoiPercent}%
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-400 font-mono">
-                    เข้า {prediction.wheeling3DBacktest.full210HitCount}/{prediction.wheeling3DBacktest.totalEvaluated} งวด ({prediction.wheeling3DBacktest.full210WinRatePercent}%) · ทุน {prediction.wheeling3DBacktest.full210TotalStakeBaht.toLocaleString()} บ.
+          <div className="flex flex-wrap items-center gap-4 shrink-0">
+            {w3Bt && (
+              <div className="flex flex-wrap items-center gap-4 text-xs font-mono tabular-nums">
+                <div>
+                  <div className="text-[11px] text-slate-400 font-sans">เด่น 2 ตัว (กลับ)</div>
+                  <div className="text-base font-bold text-amber-300">
+                    {w3Bt.focus2DWinRatePercent ?? 0}%
                   </div>
                 </div>
-
-                <div className="space-y-1 sm:pl-5">
-                  <div className="text-xs text-slate-400">
-                    Smart Trim Top 60 (เฉลี่ย {prediction.wheeling3DBacktest.smartTrim60AvgSetsCount} ชุด/งวด)
-                  </div>
-                  <div className="flex items-baseline gap-2">
-                    <span className={`text-xl font-mono font-extrabold ${prediction.wheeling3DBacktest.smartTrim60NetProfitBaht >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                      {prediction.wheeling3DBacktest.smartTrim60NetProfitBaht >= 0 ? '+' : ''}
-                      {prediction.wheeling3DBacktest.smartTrim60NetProfitBaht.toLocaleString()} บ.
-                    </span>
-                    <span className="text-xs font-mono text-emerald-300">
-                      ROI {prediction.wheeling3DBacktest.smartTrim60RoiPercent >= 0 ? '+' : ''}
-                      {prediction.wheeling3DBacktest.smartTrim60RoiPercent}%
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-400 font-mono">
-                    เข้า {prediction.wheeling3DBacktest.smartTrim60HitCount}/{prediction.wheeling3DBacktest.totalEvaluated} งวด ({prediction.wheeling3DBacktest.smartTrim60WinRatePercent}%) · ทุน {prediction.wheeling3DBacktest.smartTrim60TotalStakeBaht.toLocaleString()} บ.
+                <div className="h-7 w-px bg-slate-800" aria-hidden="true" />
+                <div>
+                  <div className="text-[11px] text-slate-400 font-sans">โต๊ด 20 ชุด</div>
+                  <div className="text-base font-bold text-emerald-300">
+                    {w3Bt.win6Toad20WinRatePercent ?? 0}%
                   </div>
                 </div>
-
-                <div className="space-y-1 sm:pl-5">
-                  <div className="text-xs text-slate-400">
-                    ความคุ้มค่า Smart Trim 60 เทียบ 210 ชุด
-                  </div>
-                  <div className="text-xl font-mono font-extrabold text-sky-300">
-                    ROI {prediction.wheeling3DBacktest.smartTrim60RoiDeltaPercent >= 0 ? '+' : ''}
-                    {prediction.wheeling3DBacktest.smartTrim60RoiDeltaPercent}%
-                  </div>
-                  <div className="text-[11px] text-slate-400 font-mono">
-                    ลดต้นทุนเฉลี่ย {prediction.wheeling3DBacktest.smartTrim60SavingsPerDrawBaht} บ./งวด (ประหยัดทุน {Math.round((prediction.wheeling3DBacktest.smartTrim60SavingsPerDrawBaht / 210) * 100)}%)
+                <div className="h-7 w-px bg-slate-800" aria-hidden="true" />
+                <div>
+                  <div className="text-[11px] text-slate-400 font-sans">วิน 2 ตัว 15 คู่</div>
+                  <div className="text-base font-bold text-sky-300">
+                    {w3Bt.win6Two15WinRatePercent ?? 0}%
                   </div>
                 </div>
               </div>
             )}
-
-            {/* Comma-Separated 1-Click Copy Actions + Ready-to-Paste Box */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div className="text-xs text-slate-300 font-mono tabular-nums">
-                กำลังแสดง:{' '}
-                <span className="font-bold text-white">
-                  {wheelingStraightMode === 'smart_trim'
-                    ? `ชุดคัดพิเศษ Smart Trim (${prediction.wheeling3D.smartTrim60Sets.length} ชุด · ${prediction.wheeling3D.smartTrim60Sets.length} บาท)`
-                    : `เต็ม 210 ชุด (210 ชุด · 210 บาท)`}
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleDownloadFacebookCard}
+                className="px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-xs font-bold text-slate-950 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {downloadedFbCard ? <Check className="w-3.5 h-3.5" /> : <ImageIcon className="w-3.5 h-3.5" />}
+                <span>
+                  {downloadedFbCard
+                    ? 'ดาวน์โหลดการ์ดแล้ว!'
+                    : 'ดาวน์โหลดการ์ดรูปภาพ (แชร์ Facebook)'}
                 </span>
-              </div>
+              </button>
+              <button
+                type="button"
+                onClick={handleCopyFacebookCaption}
+                className="px-3.5 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-xs font-bold text-slate-950 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {copiedFbCaption ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
+                <span>
+                  {copiedFbCaption ? 'คัดลอกแคปชัน Facebook แล้ว' : 'คัดลอกแคปชันโพสต์ Facebook'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenCardModal}
+                className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                ดูตัวอย่างการ์ด
+              </button>
+            </div>
+          </div>
+        </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+        {/* Group A: 3 ตัวโต๊ด (สลับ วิน 6 หลัก 20 ชุด / ตัดเลขสถิติต่ำสุดเหลือ วิน 5 หลัก 10 ชุด) */}
+        <div className="rounded-xl bg-emerald-950/20 border border-emerald-500/35 p-4 space-y-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="text-[11px] font-bold text-emerald-400">
+                {winPoolMode === 'win5'
+                  ? `โหมดลดต้นทุน 50% · ตัดเลขสถิติต่ำสุด (${lowestStatDigit}) เหลือวิน 5 หลัก [${focusW6.win5CoreDigits?.join('-') || ''}]`
+                  : 'ชุดทำกำไรหลัก (ไม่สนตำแหน่ง · ทุน 20 ชุด)'}
+              </div>
+              <h3 className="text-sm sm:text-base font-bold text-white">
+                {winPoolMode === 'win5'
+                  ? `1. วิน 5 หลัก 3 ตัวโต๊ด 10 ชุด (C(5,3) · ตัดเลข ${lowestStatDigit} ออก · เรียงเลข 0 ท้ายเสมอ)`
+                  : '1. วิน 6 หลัก 3 ตัวโต๊ด 20 ชุด (C(6,3) · เรียงเลข 0 ไว้ตำแหน่งสุดท้ายเสมอ)'}
+              </h3>
+              <p className="text-[11px] text-slate-300">
+                {winPoolMode === 'win5'
+                  ? `ตัดเลข ${lowestStatDigit} ที่มีค่าสถิติต่ำสุดออก เหลือ 10 ชุดโต๊ดเพื่อประหยัดทุนลงครึ่งหนึ่ง (ยังคงเรียง 0 ไว้ตำแหน่งสุดท้าย)`
+                  : `ขอแค่เลขท้าย 3 ตัวมาครบในวง 6 หลัก (${focusW6.win6CoreDigits.join('-')}) เข้าเป้าทันที · เรียง 0 ไว้ท้ายสุด (เช่น 130) กันเว็บตัดเลขศูนย์หน้า`}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="inline-flex rounded-lg bg-slate-950 border border-slate-800 p-0.5 text-xs">
                 <button
                   type="button"
-                  onClick={() => handleCopyWheelingGroup('full210_comma')}
+                  onClick={() => setWinPoolMode('win6')}
+                  className={`px-2.5 py-1.5 rounded-md font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    winPoolMode === 'win6'
+                      ? 'bg-emerald-500 text-slate-950 font-bold'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  วิน 6 หลัก (20 โต๊ด)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWinPoolMode('win5')}
+                  className={`px-2.5 py-1.5 rounded-md font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    winPoolMode === 'win5'
+                      ? 'bg-rose-500 text-white font-bold'
+                      : 'text-rose-300 hover:text-rose-200'
+                  }`}
+                >
+                  ตัด {lowestStatDigit} → วิน 5 หลัก (10 โต๊ด)
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleCopyGroup(activeToadSets.join(','), setCopiedWin6Toad20)}
+                className="px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-xs font-bold text-slate-950 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {copiedWin6Toad20 ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>
+                  {copiedWin6Toad20
+                    ? `คัดลอก ${activeToadSets.length} ชุดแล้ว`
+                    : `คัดลอกโต๊ด ${activeToadSets.length} ชุด (คั่นด้วย ,)`}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-5 gap-2 font-mono tabular-nums">
+            {activeToadSets.map((num3) => (
+              <div
+                key={`w6t-${num3}`}
+                className="py-2 rounded-lg bg-slate-950 border border-emerald-500/25 text-center text-sm font-bold text-emerald-300"
+              >
+                {num3}
+              </div>
+            ))}
+          </div>
+
+          <div className="rounded-lg bg-slate-950/90 border border-slate-800 px-3 py-2 space-y-1">
+            <div className="text-[11px] text-slate-400">
+              รูปแบบพร้อมวาง ({activeToadSets.length} ชุดโต๊ด · คั่นด้วย , ไม่มีช่องว่าง):
+            </div>
+            <div className="font-mono text-xs text-emerald-200 break-all select-all tabular-nums">
+              {activeToadSets.join(',')}
+            </div>
+          </div>
+        </div>
+
+        {/* Group B: วิน 6 หลัก 2 ตัว (สลับโหมดเต็ม 30 หาง / โหมดประหยัดทุน 16-20 หาง / วิน 5 หลัก 20 หาง) + กันเบิ้ล + 3 ตัวตรง */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-2">
+          <div className="lg:col-span-8 space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold text-white">
+                  2. วิน {winPoolMode === 'win5' ? '5' : '6'} หลัก 2 ตัวไม่ปักหลัก (
+                  {winPoolMode === 'win5'
+                    ? `วิน 5 หลัก 10 คู่ · 20 หางไป-กลับ`
+                    : twoDigitMode === 'budget'
+                      ? `โหมดประหยัดทุน ${budget2DPairs.length} คู่ · ${budget2DPerms.length} หาง`
+                      : 'เต็ม 15 คู่ · 30 หางไป-กลับ'}
+                  )
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  {winPoolMode === 'win5'
+                    ? `ตัดคู่ที่มีเลข ${lowestStatDigit} (สถิติต่ำสุด) ออกแล้ว เหลือ 10 คู่ (20 หาง) ลดต้นทุนแทงบน-ล่าง`
+                    : twoDigitMode === 'budget'
+                      ? `ตัด ${Math.max(0, focusW6.win6TwoDigit15Pairs.length - budget2DPairs.length)} คู่ที่มีค่าสถิติต่ำสุดออก เหลือคัดเน้น ${budget2DPerms.length} หางเพื่อคุ้มทุนแทงบน-ล่าง`
+                      : 'คู่ที่มีดาว ★ คือคู่ชนจากชุดเลขเด่นติดดาว 5 คู่หลักของงวดนี้'}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {winPoolMode === 'win6' && (
+                  <div className="inline-flex rounded-lg bg-slate-950 border border-slate-800 p-0.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setTwoDigitMode('full')}
+                      className={`px-2.5 py-1.5 rounded-md font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                        twoDigitMode === 'full'
+                          ? 'bg-slate-800 text-white'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      เต็ม 15 คู่ (30 หาง)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTwoDigitMode('budget')}
+                      className={`px-2.5 py-1.5 rounded-md font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                        twoDigitMode === 'budget'
+                          ? 'bg-amber-500 text-slate-950 font-bold'
+                          : 'text-amber-300 hover:text-amber-200'
+                      }`}
+                    >
+                      โหมดประหยัดทุน (คัดเน้น {budget2DPerms.length} หาง)
+                    </button>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleCopyGroup(displayed2DPerms.join(','), setCopiedWin6Two30)
+                  }
                   className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-amber-300 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  {copiedFull210Comma ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-400" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" />
-                  )}
-                  <span>{copiedFull210Comma ? 'คัดลอก 210 ชุดแล้ว' : 'คัดลอก 210 ชุด (คั่นด้วย ,)'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleCopyWheelingGroup('smart_trim_comma')}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-xs font-semibold text-emerald-300 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  {copiedSmartTrimComma ? (
+                  {copiedWin6Two30 ? (
                     <Check className="w-3.5 h-3.5 text-emerald-400" />
                   ) : (
                     <Copy className="w-3.5 h-3.5" />
                   )}
                   <span>
-                    {copiedSmartTrimComma
-                      ? `คัดลอก ${prediction.wheeling3D.smartTrim60Sets.length} ชุดแล้ว`
-                      : `คัดลอกชุดคัดพิเศษ ${prediction.wheeling3D.smartTrim60Sets.length} ชุด (คั่นด้วย ,)`}
+                    {copiedWin6Two30
+                      ? `คัดลอก ${displayed2DPerms.length} หางแล้ว`
+                      : `คัดลอก ${displayed2DPerms.length} หาง (ไป-กลับ)`}
                   </span>
                 </button>
               </div>
             </div>
 
-            <div className="rounded-xl bg-slate-950 border border-slate-800 p-3 space-y-1.5">
-              <div className="text-[11px] text-slate-400">
-                รูปแบบพร้อมวางช่องเลขชุด (คั่นด้วย , ไม่มีช่องว่าง):
-              </div>
-              <div className="font-mono text-xs text-slate-200 break-all leading-relaxed select-all max-h-24 overflow-y-auto tabular-nums">
-                {(wheelingStraightMode === 'smart_trim'
-                  ? prediction.wheeling3D.smartTrim60Sets
-                  : prediction.wheeling3D.straight210Sets
-                ).join(',')}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5 font-mono tabular-nums max-h-56 overflow-y-auto pr-0.5">
-              {(wheelingStraightMode === 'smart_trim'
-                ? prediction.wheeling3D.smartTrim60Sets
-                : prediction.wheeling3D.straight210Sets
-              ).map((num3, idx) => {
-                const isTopPriority =
-                  wheelingStraightMode === 'smart_trim'
-                    ? idx < 12
-                    : prediction.wheeling3D.smartTrim60Sets.slice(0, 12).includes(num3);
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 font-mono tabular-nums">
+              {displayed2DPairs.map((pair) => {
+                const rev = `${pair[1]}${pair[0]}`;
+                const isFocus =
+                  starred5Pairs.some(
+                    (fp) => fp.pairSorted === pair || fp.straightPair === pair || fp.reversePair === pair
+                  ) || focusW6.focus2DExpandedNumbers.includes(pair);
                 return (
                   <div
-                    key={`str-${wheelingStraightMode}-${num3}`}
-                    className={`py-1.5 rounded-md border text-center text-xs font-semibold ${
-                      isTopPriority
-                        ? 'bg-amber-500/10 border-amber-500/40 text-amber-300'
-                        : 'bg-slate-950 border-slate-800 text-slate-200'
+                    key={`p15-${pair}`}
+                    className={`py-2 px-1 rounded-lg border text-center ${
+                      isFocus
+                        ? 'bg-amber-500/15 border-amber-400/60 text-amber-300 font-extrabold'
+                        : 'bg-slate-950 border-slate-800 text-slate-200 font-semibold'
                     }`}
                   >
-                    {num3}
+                    <div className="text-sm">
+                      {pair}/{rev}
+                    </div>
+                    {isFocus && <div className="text-[10px] font-sans text-amber-200">★ เด่น</div>}
                   </div>
                 );
               })}
             </div>
+
+            <div className="rounded-lg bg-slate-950/90 border border-slate-800 px-3 py-2 space-y-1">
+              <div className="text-[11px] text-slate-400">
+                รูปแบบพร้อมวาง ({displayed2DPerms.length} หาง · คั่นด้วย ,):
+              </div>
+              <div className="font-mono text-xs text-amber-200 break-all select-all tabular-nums">
+                {displayed2DPerms.join(',')}
+              </div>
+            </div>
+          </div>
+
+          <div className="lg:col-span-4 lg:border-l lg:border-slate-800 lg:pl-5 space-y-3">
+            <div>
+              <h3 className="text-sm font-bold text-white">
+                3. กันเบิ้ล 2 ตัว {activeDoubleSets.length} หาง (จากวิน {winPoolMode === 'win5' ? '5' : '6'} หลัก)
+              </h3>
+              <p className="text-[11px] text-slate-400">
+                เผื่อผลรางวัลออกเบิ้ลท้ายจากแกนวิน {winPoolMode === 'win5' ? '5' : '6'} หลัก
+              </p>
+            </div>
+            <div className="grid grid-cols-3 gap-2 font-mono tabular-nums">
+              {activeDoubleSets.map((dbl) => (
+                <div
+                  key={`dbl6-${dbl}`}
+                  className="py-2 rounded-lg bg-slate-950 border border-slate-800 text-center text-sm font-bold text-sky-300"
+                >
+                  {dbl}
+                </div>
+              ))}
+            </div>
+
+            <div className="pt-2 border-t border-slate-800/80 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-slate-200">
+                  3 ตัวตรงคัดเลขดับแล้ว ({focusW6.win6FilteredStraightSets.length}/120 ชุด)
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleCopyGroup(
+                      focusW6.win6FilteredStraightSets.join(','),
+                      setCopiedWin6Straight
+                    )
+                  }
+                  className="text-sky-400 hover:text-sky-300 flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                >
+                  {copiedWin6Straight ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedWin6Straight ? 'คัดลอกแล้ว' : 'คัดลอก'}</span>
+                </button>
+              </div>
+              <div className="font-mono text-[11px] text-slate-300 bg-slate-950 border border-slate-800 rounded-lg p-2.5 max-h-20 overflow-y-auto break-all select-all tabular-nums">
+                {focusW6.win6FilteredStraightSets.slice(0, 30).join(',')}
+                {focusW6.win6FilteredStraightSets.length > 30 ? ' ...' : ''}
+              </div>
+            </div>
           </div>
         </div>
-      )}
 
-      {/* 22-Source Collision Matrix & Deep Analysis Section */}
+        {/* Group C: Compact Box ด้านล่างสำหรับ "ชุดกันเบิ้ล/กันหาม" (ดึงจาก 3 อันดับแรกของวิน 6 หลัก) */}
+        <div className="rounded-xl bg-slate-950/75 border border-slate-800 p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-bold text-white">
+                ชุดกันเบิ้ล/กันหาม (จาก 3 อันดับแรกของวิน 6 หลัก)
+              </h3>
+              <span className="text-xs font-mono text-amber-300 font-bold tabular-nums">
+                แกน Top 3: {top3DoubleHedge.top3Digits.join(' · ')}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              ดึงเฉพาะเลขเด่น 3 อันดับแรกของวิน 6 หลัก เพื่อรองรับงวดที่ผลรางวัลออกเลขเบิ้ลหรือเลขหาม 3 ตัว (เรียง 0 ท้าย)
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 shrink-0 font-mono tabular-nums">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-sans text-slate-400">เบิ้ล 2 ตัว:</span>
+              {top3DoubleHedge.doubles2D.map((d2) => (
+                <span
+                  key={`top3-d2-${d2}`}
+                  className="px-2.5 py-1 rounded-md bg-amber-500/15 border border-amber-400/50 text-sm font-extrabold text-amber-300"
+                >
+                  {d2}
+                </span>
+              ))}
+            </div>
+            {top3DoubleHedge.doublesAndHams3D.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-sans text-slate-400">หาม/เบิ้ล 3 ตัว:</span>
+                {top3DoubleHedge.doublesAndHams3D.map((d3) => (
+                  <span
+                    key={`top3-d3-${d3}`}
+                    className="px-2 py-1 rounded-md bg-slate-900 border border-slate-700 text-xs font-bold text-sky-300"
+                  >
+                    {d3}
+                  </span>
+                ))}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() =>
+                handleCopyGroup(
+                  [...top3DoubleHedge.doubles2D, ...top3DoubleHedge.doublesAndHams3D].join(','),
+                  setCopiedDoubleHam
+                )
+              }
+              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-sans font-medium text-sky-300 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              {copiedDoubleHam ? (
+                <Check className="w-3.5 h-3.5 text-emerald-400" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" />
+              )}
+              <span>{copiedDoubleHam ? 'คัดลอกชุดกันเบิ้ลแล้ว' : 'คัดลอกชุดกันเบิ้ล/หาม'}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* 3. Positional Avoid / Dead Digits Panel (เลขดับ / เลขควรเลี่ยง พัน ร้อย สิบ หน่วย) */}
+      <div className="rounded-2xl bg-slate-900/75 border border-slate-800 p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+          <div className="space-y-1">
+            <div className="text-xs font-medium text-rose-400 flex items-center gap-1.5">
+              <Ban className="w-3.5 h-3.5" />
+              <span>Positional Avoid Digits · กรองเลขความน่าจะเป็นต่ำสุดจากสถิติ 7 งวด + ฐาน 200 งวด</span>
+            </div>
+            <h2 className="text-lg sm:text-xl font-bold text-white">
+              เลขดับ / เลขควรเลี่ยงประจำหลัก (พัน · ร้อย · สิบ · หน่วย)
+            </h2>
+            <p className="text-xs text-slate-400">
+              ตัวเลขความน่าจะเป็นต่ำสุดในแต่ละหลักจะถูกนำไปตัด/ลดน้ำหนักออกจากชุดตัวตรงโดยอัตโนมัติ (ไม่นำไปตัดชุดโต๊ด 20 ชุด)
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">
+          {avoidPositions.map((posItem) => (
+            <div
+              key={posItem.positionIndex}
+              className="rounded-xl bg-slate-950/75 border border-slate-800 p-4 space-y-3"
+            >
+              <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">
+                <span className="text-sm font-bold text-white">{posItem.positionLabel}</span>
+                <span className="text-xs font-mono font-bold text-rose-400">
+                  เลี่ยง: {posItem.avoidDigits.join(' · ')}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 font-mono">
+                {posItem.avoidDigits.map((dg) => (
+                  <div
+                    key={`avoid-${posItem.positionIndex}-${dg}`}
+                    className="flex-1 py-2 rounded-lg bg-rose-950/40 border border-rose-500/45 text-center text-xl font-extrabold text-rose-300 line-through"
+                  >
+                    {dg}
+                  </div>
+                ))}
+              </div>
+
+              <div className="space-y-1 text-[11px] font-mono">
+                {posItem.lowestProbStats.slice(0, 3).map((st, i) => (
+                  <div
+                    key={`st-${posItem.positionIndex}-${st.digit}`}
+                    className={`flex items-center justify-between ${
+                      i < 2 ? 'text-rose-300 font-semibold' : 'text-slate-400'
+                    }`}
+                  >
+                    <span>เลข {st.digit}</span>
+                    <span>
+                      โอกาส {st.probPct}% · ออก {st.count200} ครั้ง
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 4. 22-Source Dynamic Top-5 Weighting, Collision Matrix & Deep Analysis */}
       <div className="rounded-2xl bg-slate-900/75 border border-slate-800 p-5 sm:p-6 space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-800 pb-4">
           <div>
             <div className="text-xs font-medium text-sky-400 mb-1">
-              22-Source Analytical Consensus & Deep Report
+              Dynamic Weighting · คัด {dynTop5.activeTop5Ids.length} จาก {prediction.totalSourcesAnalyzed} แหล่งที่เข้าบ่อยสุดใน {dynTop5.evalWindowDraws} งวดล่าสุด
             </div>
             <h2 className="text-xl font-bold text-white">
-              บทวิเคราะห์เจาะลึกและตารางชนเลขครบ {prediction.totalSourcesAnalyzed} แหล่งข้อมูล
+              ระบบ Dynamic Weighting 22 แหล่ง &amp; ตารางชนเลข 4 หลัก
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              ตรวจสอบคะแนนชนเลขแยก 4 ตำแหน่ง 0–9 รายชื่อแหล่งวิเคราะห์ทั้ง 22 สาย และบทสรุปเชิงลึกของ{prediction.lotteryName}
+              ตรวจสอบย้อนหลัง {dynTop5.evalWindowDraws} งวดล่าสุดจากฐาน {dynTop5.totalArchiveDraws} งวด คัดเฉพาะ {dynTop5.activeTop5Names.join(', ')} มาคำนวณและพักอีก {dynTop5.mutedCount} แหล่งชั่วคราว
             </p>
           </div>
 
@@ -1383,7 +1250,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               }`}
             >
               <Table2 className="w-3.5 h-3.5" />
-              <span>ตารางชนเลข 22 แหล่ง</span>
+              <span>ตารางชน Top 5 / 22 แหล่ง</span>
             </button>
             <button
               type="button"
@@ -1395,7 +1262,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               }`}
             >
               <ListChecks className="w-3.5 h-3.5" />
-              <span>รายชื่อ 22 แหล่งข้อมูล</span>
+              <span>รายชื่อ 22 แหล่ง (Top 5 ใช้งาน)</span>
             </button>
             <button
               type="button"
@@ -1422,7 +1289,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div>
                 <div className="text-[11px] text-slate-400">{leader.positionLabel} ชนสูงสุด</div>
                 <div className="text-xs text-slate-300 mt-0.5">
-                  รอง: เลข <span className="font-mono font-bold text-slate-200">{leader.runnerUpDigit}</span> ({leader.runnerUpVotes}/22)
+                  รอง: เลข <span className="font-mono font-bold text-slate-200">{leader.runnerUpDigit}</span> ({leader.runnerUpVotes}/5)
                 </div>
               </div>
               <div className="text-right">
@@ -1430,84 +1297,99 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   {leader.topDigit}
                 </div>
                 <div className="text-[11px] font-mono text-emerald-400 mt-1">
-                  {leader.votesOutOf22}/22 แหล่ง
+                  {leader.votesOutOf22} คะแนนชน
                 </div>
               </div>
             </div>
           ))}
         </div>
 
-        {/* Sub-view 1: Collision Matrix Table (0-9 across 4 Positions) */}
         {consensusTab === 'collision' && (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-800 text-slate-400 bg-slate-950/60">
                   <th className="py-3 px-3 font-medium">เลข (0–9)</th>
-                  <th className="py-3 px-3 font-medium">หลักพัน (ชน/22)</th>
-                  <th className="py-3 px-3 font-medium">หลักร้อย (ชน/22)</th>
-                  <th className="py-3 px-3 font-medium">หลักสิบ (ชน/22)</th>
-                  <th className="py-3 px-3 font-medium">หลักหน่วย (ชน/22)</th>
-                  <th className="py-3 px-3 font-medium text-right">รวมโหวตทุกหลัก</th>
-                  <th className="py-3 px-3 font-medium text-right">จำนวนแหล่งที่มีเลขนี้</th>
+                  <th className="py-3 px-3 font-medium">หลักพัน (Top5 / 22)</th>
+                  <th className="py-3 px-3 font-medium">หลักร้อย (Top5 / 22)</th>
+                  <th className="py-3 px-3 font-medium">หลักสิบ (Top5 / 22)</th>
+                  <th className="py-3 px-3 font-medium">หลักหน่วย (Top5 / 22)</th>
+                  <th className="py-3 px-3 font-medium text-right">โหวต Top 5 รวม</th>
+                  <th className="py-3 px-3 font-medium text-right">ชนทั้งหมด</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/70">
-                {prediction.collisionMatrix.map((row) => (
-                  <tr key={row.digit} className="hover:bg-slate-950/50 transition-colors">
-                    <td className="py-2.5 px-3 font-mono font-bold text-base text-white">
-                      {row.digit}
-                    </td>
-                    {[0, 1, 2, 3].map((posIdx) => {
-                      const count = row.posCounts[posIdx];
-                      const isTop = row.isTopConsensusByPos[posIdx];
-                      const isOutlier = row.isHotOutlierByPos[posIdx];
-                      return (
-                        <td key={posIdx} className="py-2.5 px-3">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`font-mono font-semibold ${
-                                isTop
-                                  ? 'text-amber-300 font-bold'
-                                  : count >= 3
-                                    ? 'text-slate-100'
-                                    : 'text-slate-500'
-                              }`}
-                            >
-                              {count}/22
-                            </span>
-                            {isTop && (
-                              <span className="text-[10px] font-medium text-amber-300">
-                                ★ เด่นสุด
+                {prediction.collisionMatrix.map((row) => {
+                  const top5Sum = (row.top5PosCounts || [0, 0, 0, 0]).reduce((a, b) => a + b, 0);
+                  return (
+                    <tr key={row.digit} className="hover:bg-slate-950/50 transition-colors">
+                      <td className="py-2.5 px-3 font-mono font-bold text-base text-white">
+                        {row.digit}
+                      </td>
+                      {[0, 1, 2, 3].map((posIdx) => {
+                        const top5Cnt = row.top5PosCounts ? row.top5PosCounts[posIdx] : 0;
+                        const allCnt = row.posCounts[posIdx];
+                        const isTop = row.isTopConsensusByPos[posIdx];
+                        const isOutlier = row.isHotOutlierByPos[posIdx];
+                        return (
+                          <td key={posIdx} className="py-2.5 px-3">
+                            <div className="flex items-center gap-2 font-mono">
+                              <span
+                                className={`font-semibold ${
+                                  isTop
+                                    ? 'text-amber-300 font-bold'
+                                    : top5Cnt >= 2
+                                      ? 'text-emerald-300'
+                                      : 'text-slate-400'
+                                }`}
+                              >
+                                {top5Cnt}/5
                               </span>
-                            )}
-                            {isOutlier && (
-                              <span className="text-[10px] font-medium text-emerald-400">
-                                · Hot ≥2x
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                      );
-                    })}
-                    <td className="py-2.5 px-3 text-right font-mono font-semibold text-slate-200">
-                      {row.totalVotes}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono font-semibold text-sky-300">
-                      {row.uniqueSourcesCount}/22 แหล่ง
-                    </td>
-                  </tr>
-                ))}
+                              <span className="text-[11px] text-slate-500">({allCnt}/22)</span>
+                              {isTop && (
+                                <span className="text-[10px] font-sans font-medium text-amber-300">
+                                  ★ เด่น
+                                </span>
+                              )}
+                              {isOutlier && (
+                                <span className="text-[10px] font-sans font-medium text-emerald-400">
+                                  Hot
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                        );
+                      })}
+                      <td className="py-2.5 px-3 text-right font-mono font-semibold text-emerald-300">
+                        {top5Sum}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-semibold text-sky-300">
+                        {row.uniqueSourcesCount}/22 แหล่ง
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
 
-        {/* Sub-view 2: All 22 Sources Directory & Picks */}
         {consensusTab === 'sources' && (
           <div className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setCategoryFilter('top5')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1 ${
+                    categoryFilter === 'top5'
+                      ? 'bg-emerald-500 text-slate-950'
+                      : 'bg-slate-950 border border-slate-800 text-emerald-300 hover:text-white'
+                  }`}
+                >
+                  <Filter className="w-3 h-3" />
+                  <span>เฉพาะ 5 แหล่งเด่นล่าสุด</span>
+                </button>
                 {(['all', 'สถิติ & AI', 'โหราศาสตร์ & กำลังวัน', 'สูตรเฉพาะ 4 ประเทศ', 'สำนักเลขชน'] as CategoryFilter[]).map(
                   (cat) => (
                     <button
@@ -1542,71 +1424,72 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <table className="w-full text-left border-collapse text-xs tabular-nums">
                 <thead className="sticky top-0 bg-slate-950 text-slate-400 border-b border-slate-800 z-10">
                   <tr>
+                    <th className="py-2.5 px-3 font-medium">อันดับ 7 งวด</th>
                     <th className="py-2.5 px-3 font-medium">แหล่งข้อมูล (22 สาย)</th>
-                    <th className="py-2.5 px-3 font-medium">หมวดหมู่</th>
+                    <th className="py-2.5 px-3 font-medium">สถานะ &amp; น้ำหนัก</th>
                     <th className="py-2.5 px-3 font-medium">ชุด 4D ที่ให้</th>
                     <th className="py-2.5 px-3 font-medium">2 ตัวท้าย</th>
-                    <th className="py-2.5 px-3 font-medium">ตรง Super 4D</th>
                     <th className="py-2.5 px-3 font-medium">เหตุผลประกอบ</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/70">
-                  {filteredSources.map((src) => (
-                    <tr key={src.id} className="hover:bg-slate-950/60 transition-colors">
-                      <td className="py-2.5 px-3 font-semibold text-slate-100 whitespace-nowrap">
-                        {src.sourceName}
-                      </td>
-                      <td className="py-2.5 px-3 text-slate-400 whitespace-nowrap">
-                        <span>{src.category} · </span>
-                        <span
-                          className={
-                            (src.adaptiveMultiplier || 1) >= 1.15
-                              ? 'text-emerald-400 font-semibold font-mono'
-                              : (src.adaptiveMultiplier || 1) <= 0.85
-                                ? 'text-slate-500 font-mono'
-                                : 'text-slate-300 font-mono'
-                          }
-                        >
-                          {(src.effectiveWeight || src.weight).toFixed(2)}x ({(src.adaptiveMultiplier || 1).toFixed(2)}x Adaptive)
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 font-mono font-bold text-sm text-amber-300 tracking-wider">
-                        {src.candidate4D}
-                      </td>
-                      <td className="py-2.5 px-3 font-mono text-emerald-300 font-semibold">
-                        {src.twoBack}
-                      </td>
-                      <td className="py-2.5 px-3 font-mono">
-                        <span
-                          className={
-                            src.matchesSuperCount >= 3
-                              ? 'text-emerald-400 font-bold'
-                              : src.matchesSuperCount >= 2
-                                ? 'text-sky-300 font-semibold'
-                                : 'text-slate-400'
-                          }
-                        >
-                          ตรง {src.matchesSuperCount}/4 หลัก
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 text-slate-300 max-w-sm">
-                        {src.rationale}
-                      </td>
-                    </tr>
-                  ))}
+                  {filteredSources.map((src) => {
+                    const isTop5 = Boolean(src.isTop5Active);
+                    return (
+                      <tr
+                        key={src.id}
+                        className={`transition-colors ${
+                          isTop5
+                            ? 'bg-emerald-950/15 hover:bg-emerald-950/25'
+                            : 'hover:bg-slate-950/60 opacity-65'
+                        }`}
+                      >
+                        <td className="py-2.5 px-3 font-mono font-bold whitespace-nowrap">
+                          {isTop5 ? (
+                            <span className="text-amber-300">★ #{src.selectionRank7}</span>
+                          ) : (
+                            <span className="text-slate-500">#{src.selectionRank7 || '-'}</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 font-semibold text-slate-100 whitespace-nowrap">
+                          {src.sourceName}
+                          <div className="text-[11px] font-normal text-slate-400">{src.category}</div>
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap font-mono">
+                          {isTop5 ? (
+                            <div className="text-emerald-400 font-semibold">
+                              ใช้งาน · เข้า {src.hitsInLast7 ?? 0}/7 งวด ({(src.effectiveWeight || 0).toFixed(2)}x)
+                            </div>
+                          ) : (
+                            <div className="text-slate-500">
+                              ตัดออกชั่วคราว · เข้า {src.hitsInLast7 ?? 0}/7 (0.00x)
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono font-bold text-sm text-amber-300 tracking-wider">
+                          {src.candidate4D}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono text-emerald-300 font-semibold">
+                          {src.twoBack}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-300 max-w-sm">
+                          {src.rationale}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           </div>
         )}
 
-        {/* Sub-view 3: Deep Analysis Prose Report */}
         {consensusTab === 'deep_analysis' && (
           <div className="space-y-5 divide-y divide-slate-800/80">
             <div className="pt-1 space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-amber-300">
-                  01. กำลังวัน & โหราศาสตร์ประจำงวด ({prediction.deepAnalysis.dayOfWeekTitle})
+                  01. กำลังวัน &amp; โหราศาสตร์ประจำงวด ({prediction.deepAnalysis.dayOfWeekTitle})
                 </h3>
                 <div className="font-mono text-xs text-slate-200 tabular-nums">
                   เลขกำลังวัน: {prediction.deepAnalysis.dayPlanetaryDigits.join(' · ')}
@@ -1619,7 +1502,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
             <div className="pt-4 space-y-2">
               <h3 className="text-sm font-bold text-emerald-300">
-                02. โครงสร้างสถิติ, การจูนเฉพาะสลาก และ Markov คู่เลขต่อเนื่อง ({totalDrawsInDb} งวด)
+                02. โครงสร้างสถิติ &amp; Markov คู่เลขต่อเนื่อง ({totalDrawsInDb} งวด)
               </h3>
               <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
                 {prediction.deepAnalysis.regimeTrendSummary}
@@ -1633,7 +1516,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
             <div className="pt-4 space-y-2">
               <h3 className="text-sm font-bold text-sky-300">
-                03. บทสรุปเจาะลึกจากการชนเลขครบ {prediction.totalSourcesAnalyzed} แหล่งข้อมูล (Adaptive Weighting)
+                03. บทสรุป Dynamic Top 5 จาก 22 แหล่งข้อมูล (7 งวดล่าสุด)
               </h3>
               <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
                 {prediction.deepAnalysis.consensusVerdict}
@@ -1651,7 +1534,131 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         )}
       </div>
 
-      {/* Quick Navigation Strip to Deep Workflows */}
+      {/* 5. Secondary Supporting Section (Collapsible 4D / Win-4 Sniper Sets & Hedging Reference) */}
+      <div className="rounded-2xl bg-slate-900/65 border border-slate-800 p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-medium text-slate-400">
+              ข้อมูลอ้างอิงเพิ่มเติม (Secondary Reference)
+            </div>
+            <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-amber-400" />
+              <span>
+                {isWin4Mode
+                  ? `ชุดวิน 4 ตัวแตก 24 ชุด (${prediction.win4Breakdown.coreDigits4.join('-')}) & กันเบิ้ล`
+                  : `ชุด 4 ตัวอ้างอิงกรองเลขดับแล้ว (Super ${prediction.superNumber4D} · แตกชุดกันทุน)`}
+              </span>
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowSecondary4D((prev) => !prev)}
+            className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            {showSecondary4D ? 'ซ่อนรายละเอียด 4 ตัวอ้างอิง' : 'เปิดดูชุด 4 ตัว & กันทุนอ้างอิง'}
+          </button>
+        </div>
+
+        {showSecondary4D && (
+          <div className="space-y-5 pt-3 border-t border-slate-800">
+            {isWin4Mode ? (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs text-slate-300">
+                    4 ชุดเน้น: <strong className="font-mono text-amber-300">{prediction.win4Breakdown.threeDigitStraightSets.join(' · ')}</strong>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopyGroup(
+                        prediction.win4Breakdown.threeDigitStraight24Sets.join(' '),
+                        setCopied24Sets
+                      )
+                    }
+                    className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-amber-300 flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {copied24Sets ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copied24Sets ? 'คัดลอก 24 ชุดแล้ว' : 'คัดลอก 24 ชุด'}</span>
+                  </button>
+                </div>
+                <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-2 font-mono tabular-nums">
+                  {prediction.win4Breakdown.threeDigitStraight24Sets.map((num3) => (
+                    <div
+                      key={num3}
+                      className="py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-center text-xs font-semibold text-slate-200"
+                    >
+                      {num3}
+                    </div>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 font-mono">
+                  <Zap className="w-3.5 h-3.5 text-amber-400" />
+                  <span>กันเบิ้ล 3 ตัว: {prediction.win4Breakdown.threeDigitDoubleHedgeSets.join(' · ')}</span>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-medium text-slate-400">จำนวนชุด 4 ตัวอ้างอิง:</span>
+                  {BUDGET_MODE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.count}
+                      type="button"
+                      onClick={() => setBudgetSetsCount(opt.count)}
+                      className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer tabular-nums ${
+                        budgetSetsCount === opt.count
+                          ? 'bg-amber-500 text-slate-950'
+                          : 'bg-slate-950 border border-slate-800 text-slate-300'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 font-mono tabular-nums">
+                  {activeSniperSets.map((setItem) => (
+                    <div
+                      key={setItem.rank}
+                      className="rounded-xl bg-slate-950 border border-slate-800 p-4 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between text-xs font-sans">
+                        <span className="text-slate-400">ชุดที่ {setItem.rank}</span>
+                        <span className="text-amber-300 font-mono font-bold">{setItem.confidence}%</span>
+                      </div>
+                      <div className="text-2xl font-extrabold text-white tracking-wider">
+                        {setItem.number4D}
+                      </div>
+                      <div className="text-[11px] font-sans text-slate-400">{setItem.rationale}</div>
+                    </div>
+                  ))}
+                </div>
+                {activeHedging && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800 text-xs font-mono text-slate-300">
+                    <span>
+                      3 หน้า: {activeHedging.threeDigitFront.join(' ')} · 3 ท้าย: {activeHedging.threeDigitBack.join(' ')} · 2 ท้าย: {activeHedging.twoDigitBack.join(' ')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCopyGroup(
+                          `3 หน้า: ${activeHedging.threeDigitFront.join(' ')} | 3 ท้าย: ${activeHedging.threeDigitBack.join(' ')} | 2 ท้าย: ${activeHedging.twoDigitBack.join(' ')}`,
+                          setCopiedHedge
+                        )
+                      }
+                      className="text-amber-300 hover:text-amber-200 flex items-center gap-1 font-sans cursor-pointer"
+                    >
+                      {copiedHedge ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>{copiedHedge ? 'คัดลอกแล้ว' : 'คัดลอกชุดกันทุน'}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Quick Navigation Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <button
           type="button"
@@ -1660,10 +1667,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         >
           <div className="flex items-center gap-2 text-sm font-semibold text-amber-300">
             <Sliders className="w-4 h-4" />
-            <span>สถิติ 4 หลัก & คัดกรอง 10,000 ชุด</span>
+            <span>สถิติ 4 หลัก &amp; กรองเลขดับอัตโนมัติ</span>
           </div>
           <p className="text-xs text-slate-400">
-            ดูกราฟเลขร้อน/เย็นแยก 4 ตำแหน่ง สัดส่วนคู่-คี่ สูง-ต่ำ ผลรวม 0-36 และ Export CSV
+            ดูความถี่แยก 4 หลัก แนะนำเลขควรเลี่ยงตามความน่าจะเป็นต่ำสุด และ Export CSV
           </p>
         </button>
 
@@ -1674,10 +1681,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         >
           <div className="flex items-center gap-2 text-sm font-semibold text-emerald-300">
             <BarChart2 className="w-4 h-4" />
-            <span>ตรวจ Backtest 200 งวด & Drawdown</span>
+            <span>ตรวจ Backtest 200 งวด &amp; สถานะพอร์ต</span>
           </div>
           <p className="text-xs text-slate-400">
-            ดูกราฟเส้นสะสมกำไร Win Rate แยกรายสัปดาห์ และผลการทำงานของ Defensive Scaling
+            เทียบ Win Rate ชุดเด่น 2 ตัว, วิน 6 หลัก 20 โต๊ด และกฎหยุดพักเมื่อหลุดติดกัน 2 งวด
           </p>
         </button>
 
@@ -1691,7 +1698,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span>แจ้งเตือนเข้ากลุ่ม Telegram ครบทุกหวย</span>
           </div>
           <p className="text-xs text-slate-400">
-            ส่งแนวทาง 4 ประเทศ + วิน 4 ตัว ธ.ก.ส./ออมสิน และตารางชน 22 แหล่งเข้า Telegram อัตโนมัติ
+            ส่งแนวทาง 2 ตัวเด่น &amp; วิน 6 หลัก พร้อมป้ายเตือนสถานะพอร์ตเข้ากลุ่มอัตโนมัติ
           </p>
         </button>
       </div>
