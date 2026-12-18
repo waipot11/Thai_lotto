@@ -602,7 +602,6 @@ export interface TelegramEnvStatus {
   hasSupabasePersistence?: boolean;
   hasKvPersistence?: boolean;
   hasCronSecret?: boolean;
-  hasAdminSecret?: boolean;
   latestDrawsByLottery?: Partial<
     Record<
       Lottery4DType,

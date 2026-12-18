@@ -226,7 +226,7 @@ function buildThai200Draws(): LotteryDraw4D[] {
     guard++;
     cursor.setUTCDate(cursor.getUTCDate() - 1);
     const day = cursor.getUTCDate();
-    if (day === 1 || day === 16) {
+    if (getThaiLotteryDrawDaysForMonth(cursor.getUTCMonth()).includes(day)) {
       const iso = formatIsoDate(cursor);
       if (!existingIsos.has(iso)) {
         existingIsos.add(iso);
@@ -688,6 +688,17 @@ export function mergeAndSanitizeLotteryDraws(
   return { addedCount, updatedDraws: finalDraws };
 }
 
+export function getThaiLotteryDrawDaysForMonth(monthIndex0: number): number[] {
+  // ปฏิทินสลากกินแบ่งรัฐบาลไทยจริง:
+  // - มกราคม: งดวันที่ 1 ม.ค. (ออกล่วงหน้า 30 ธ.ค.) และเลื่อน 16 ม.ค. (วันครู) เป็น 17 ม.ค.
+  // - พฤษภาคม: เลื่อน 1 พ.ค. (วันแรงงาน) เป็น 2 พ.ค.
+  // - ธันวาคม: ออก 1 ธ.ค., 16 ธ.ค. และงวดส่งท้ายปีเก่า 30 ธ.ค. (แทน 1 ม.ค.)
+  if (monthIndex0 === 0) return [17];
+  if (monthIndex0 === 4) return [2, 16];
+  if (monthIndex0 === 11) return [1, 16, 30];
+  return [1, 16];
+}
+
 export function getNextDrawInfo4D(lotteryType: Lottery4DType, referenceDate = new Date()): NextDrawInfo {
   const meta = LOTTERY_4D_META_MAP[lotteryType];
   const bp = toBangkokDateParts(referenceDate);
@@ -706,7 +717,19 @@ export function getNextDrawInfo4D(lotteryType: Lottery4DType, referenceDate = ne
       }
       return new Date(start.getFullYear(), start.getMonth() + 1, 16);
     }
-    if (lotteryType === 'thai' || lotteryType === 'gsb') {
+    if (lotteryType === 'thai') {
+      const day = start.getDate();
+      const monthDays = getThaiLotteryDrawDaysForMonth(start.getMonth());
+      const matchedDay = monthDays.find((d) => day <= d);
+      if (matchedDay !== undefined) {
+        return new Date(start.getFullYear(), start.getMonth(), matchedDay);
+      }
+      const nextMonth = (start.getMonth() + 1) % 12;
+      const nextYear = start.getMonth() === 11 ? start.getFullYear() + 1 : start.getFullYear();
+      const nextMonthDays = getThaiLotteryDrawDaysForMonth(nextMonth);
+      return new Date(nextYear, nextMonth, nextMonthDays[0]);
+    }
+    if (lotteryType === 'gsb') {
       const day = start.getDate();
       if (day <= 1) {
         return new Date(start.getFullYear(), start.getMonth(), 1);
@@ -788,7 +811,9 @@ export function getLatestCompletedDrawInfo4D(
     let isDrawDay = false;
     if (lotteryType === 'baac') {
       isDrawDay = day === 16;
-    } else if (lotteryType === 'thai' || lotteryType === 'gsb') {
+    } else if (lotteryType === 'thai') {
+      isDrawDay = getThaiLotteryDrawDaysForMonth(candidate.getMonth()).includes(day);
+    } else if (lotteryType === 'gsb') {
       isDrawDay = day === 1 || day === 16;
     } else if (allowed) {
       isDrawDay = allowed.has(dow);
@@ -3076,27 +3101,16 @@ export function generateConfidenceWeightedSniper4D(
   );
   const focus2DPrimary4 = combinedFocus2DPairs.slice(0, 4).map((p) => p.straightPair);
 
-  const win6TwoDigit30Perms: string[] = [];
-  for (const pair of win6TwoPairScored) {
-    win6TwoDigit30Perms.push(pair.straightPair, pair.reversePair);
-  }
+  const win6TwoDigit30Perms = Array.from(
+    new Set(win6TwoPairScored.flatMap((pair) => [pair.straightPair, pair.reversePair]))
+  ).sort((a, b) => a.localeCompare(b));
 
-  // Budget Mode (โหมดประหยัดทุน 16-20 หาง = Top 8-10 pairs): cut pairs with lowest statistical scores
-  const avg15Score =
-    win6TwoPairScored.reduce((acc, p) => acc + p.score, 0) / Math.max(1, win6TwoPairScored.length);
-  let budgetPairCount = 8; // minimum 8 pairs = 16 หาง
-  if (win6TwoPairScored[8] && win6TwoPairScored[8].score >= avg15Score * 0.96) {
-    budgetPairCount = 9; // 18 หาง
-    if (win6TwoPairScored[9] && win6TwoPairScored[9].score >= avg15Score * 0.98) {
-      budgetPairCount = 10; // 20 หาง
-    }
-  }
-  const win6BudgetPairItems = win6TwoPairScored.slice(0, budgetPairCount);
+  // Budget Mode (โหมดประหยัดทุน 16 หาง = Top 8 pairs scored purely by Dual-Window + Markov + Top-5 alignment)
+  const win6BudgetPairItems = win6TwoPairScored.slice(0, 8);
   const win6Budget2DPairs = win6BudgetPairItems.map((p) => p.pairSorted);
-  const win6Budget2DPerms: string[] = [];
-  for (const pair of win6BudgetPairItems) {
-    win6Budget2DPerms.push(pair.straightPair, pair.reversePair);
-  }
+  const win6Budget2DPerms = Array.from(
+    new Set(win6BudgetPairItems.flatMap((pair) => [pair.straightPair, pair.reversePair]))
+  ).slice(0, 16);
 
   const win6Doubles6Sets = win6CoreDigits.map((d) => `${d}${d}`);
 
@@ -3143,10 +3157,9 @@ export function generateConfidenceWeightedSniper4D(
     (p) => !p.pairSorted.includes(win6LowestStatDigit)
   );
   const win5TwoDigit10Pairs = win5TwoPairScored.map((p) => p.pairSorted);
-  const win5TwoDigit20Perms: string[] = [];
-  for (const pair of win5TwoPairScored) {
-    win5TwoDigit20Perms.push(pair.straightPair, pair.reversePair);
-  }
+  const win5TwoDigit20Perms = Array.from(
+    new Set(win5TwoPairScored.flatMap((pair) => [pair.straightPair, pair.reversePair]))
+  );
   const win5Doubles5Sets = win5CoreDigits.map((d) => `${d}${d}`);
 
   const focus2DAndWin6: Focus2DAndWin6Breakdown = {

@@ -40,7 +40,6 @@ import {
   Search,
   Pin,
   Bell,
-  Lock,
   Code2,
   ChevronDown,
   ChevronUp
@@ -262,17 +261,6 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
   const [isLoadingLogs, setIsLoadingLogs] = useState(false);
   const [activeComposerLottery, setActiveComposerLottery] = useState<Lottery4DType>(prediction.lotteryType);
   const [customMessagesByLottery, setCustomMessagesByLottery] = useState<Partial<Record<Lottery4DType, string>>>({});
-  const [adminSecret, setAdminSecret] = useState('');
-  const [adminAuthorized, setAdminAuthorized] = useState(true);
-  const [showAdminSecret, setShowAdminSecret] = useState(false);
-
-  const buildAdminHeaders = (extra?: Record<string, string>): Record<string, string> => {
-    const headers: Record<string, string> = { ...(extra || {}) };
-    if (adminSecret.trim()) {
-      headers['x-admin-secret'] = adminSecret.trim();
-    }
-    return headers;
-  };
 
   const saveToBrowserStorage = (cfg: TelegramConfig, simulated: boolean) => {
     try {
@@ -364,29 +352,22 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
     return buildGoogleAppsScriptCode(origin);
   }, []);
 
-  const fetchConfigAndLogs = async (secretOverride?: string) => {
+  const fetchConfigAndLogs = async () => {
     setIsLoadingLogs(true);
     const localBackup = readFromBrowserStorage();
     try {
-      const headers: Record<string, string> = {};
-      const activePasscode = (secretOverride !== undefined ? secretOverride : adminSecret).trim();
-      if (activePasscode) {
-        headers['x-admin-secret'] = activePasscode;
-      }
-      const res = await fetch('/api/telegram/config', { headers });
+      const res = await fetch('/api/telegram/config');
       const data = await res.json();
       if (data.success) {
         const nextEnvStatus = (data.envStatus as TelegramEnvStatus | undefined) || null;
         setEnvStatus(nextEnvStatus);
-        const isAuthorized = data.adminAuthorized !== false;
-        setAdminAuthorized(isAuthorized);
         const envHasCreds = Boolean(nextEnvStatus?.hasBotToken && nextEnvStatus?.hasChatId);
 
         const serverCfg = data.config as Partial<TelegramConfig> | undefined;
         const serverHasCreds = Boolean(serverCfg?.botToken && serverCfg?.chatId);
         const localHasCreds = Boolean(localBackup?.config?.botToken || localBackup?.config?.chatId);
 
-        if (isAuthorized && !serverHasCreds && localHasCreds && localBackup?.config) {
+        if (!serverHasCreds && localHasCreds && localBackup?.config) {
           const restored: TelegramConfig = {
             ...config,
             ...(serverCfg || {}),
@@ -417,7 +398,7 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
 
           await fetch('/api/telegram/config', {
             method: 'POST',
-            headers: buildAdminHeaders({ 'Content-Type': 'application/json' }),
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(restored)
           });
           setSaveBanner({
@@ -452,7 +433,7 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
               : !(serverHasCreds || envHasCreds);
           setUseSimulatedMode(nextSim);
 
-          if (isAuthorized && serverHasCreds) {
+          if (serverHasCreds) {
             saveToBrowserStorage(merged, nextSim);
           }
         }
@@ -505,18 +486,13 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
     try {
       const res = await fetch('/api/telegram/config', {
         method: 'POST',
-        headers: buildAdminHeaders({ 'Content-Type': 'application/json' }),
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(targetConfig)
       });
       const data = await res.json();
-      if (res.status === 401) {
-        setAdminAuthorized(false);
-        throw new Error(data.error || 'กรุณากรอกรหัส Admin Passcode ก่อนบันทึก');
-      }
       if (!res.ok || !data.success) {
         throw new Error(data.error || 'บันทึกข้อมูลเข้าเซิร์ฟเวอร์ไม่สำเร็จ');
       }
-      setAdminAuthorized(true);
       setHasUnsavedChanges(false);
       if (showSuccessBanner) {
         setSaveBanner({
@@ -555,15 +531,12 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
     try {
       const res = await fetch('/api/telegram/verify', {
         method: 'POST',
-        headers: buildAdminHeaders({ 'Content-Type': 'application/json' }),
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           botToken: config.botToken
         })
       });
       const data = await res.json();
-      if (res.status === 401) {
-        setAdminAuthorized(false);
-      }
       if (res.ok && data.success && data.bot) {
         const chats = Array.isArray(data.discoveredChats) ? data.discoveredChats : [];
         setDiscoveredChats(chats);
@@ -597,7 +570,7 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
     const sanitized = sanitizeTelegramHtml(rawMessage);
     const res = await fetch('/api/telegram/send', {
       method: 'POST',
-      headers: buildAdminHeaders({ 'Content-Type': 'application/json' }),
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         botToken: config.botToken,
         chatId: config.chatId,
@@ -611,9 +584,6 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
       })
     });
     const data = await res.json();
-    if (res.status === 401) {
-      setAdminAuthorized(false);
-    }
     if (!res.ok || !data.success) {
       throw new Error(data.error || `ส่ง ${LOTTERY_4D_META_MAP[lotId].shortName} ไม่สำเร็จ`);
     }
@@ -1119,52 +1089,6 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
               </div>
             </div>
 
-            {envStatus?.hasAdminSecret && (
-              <div
-                className={`rounded-xl border px-3.5 py-3 text-xs space-y-2 ${
-                  adminAuthorized
-                    ? 'bg-emerald-950/25 border-emerald-500/35'
-                    : 'bg-amber-950/35 border-amber-500/45'
-                }`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-white flex items-center gap-1.5">
-                    <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                    <span>
-                      {adminAuthorized
-                        ? 'ปลดล็อกสิทธิ์ Admin API แล้ว (เซสชันปัจจุบัน)'
-                        : 'เปิดใช้งาน Admin Passcode (ADMIN_API_SECRET) — กรุณายืนยันรหัสก่อนแก้ไข/ส่ง'}
-                    </span>
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative flex-1 min-w-[200px]">
-                    <input
-                      type={showAdminSecret ? 'text' : 'password'}
-                      value={adminSecret}
-                      onChange={(e) => setAdminSecret(e.target.value)}
-                      placeholder="กรอก ADMIN_API_SECRET เพื่อปลดล็อก"
-                      className="w-full bg-slate-950 border border-slate-700 rounded-lg pl-3 pr-9 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowAdminSecret((prev) => !prev)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
-                    >
-                      {showAdminSecret ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => fetchConfigAndLogs(adminSecret)}
-                    className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    ยืนยันรหัส
-                  </button>
-                </div>
-              </div>
-            )}
-
             <div className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
@@ -1478,12 +1402,6 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
                     active: Boolean(envStatus?.hasCronSecret),
                     preview: envStatus?.hasCronSecret ? 'ป้องกัน Cron แล้ว' : undefined,
                     desc: 'ป้องกันการยิง /api/cron (และ /api/telegram/cron-tick) จากภายนอกโดยไม่ได้รับอนุญาต'
-                  },
-                  {
-                    keyName: 'ADMIN_API_SECRET',
-                    active: Boolean(envStatus?.hasAdminSecret),
-                    preview: envStatus?.hasAdminSecret ? 'เปิดใช้สิทธิ์ Admin แล้ว' : undefined,
-                    desc: 'รหัสผ่านป้องกันการแก้ไขตั้งค่า Bot หรือสั่งส่งข้อความเข้ากลุ่ม'
                   }
                 ].map((item) => (
                   <div

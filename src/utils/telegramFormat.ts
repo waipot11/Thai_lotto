@@ -171,12 +171,16 @@ export function formatTelegramSectionHtml(
     );
   }
 
-  lines.push(
-    `${trafficEmoji} <b>สถานะพอร์ต (เช็ก 3 งวดล่าสุด):</b> <b>${escapeTelegramHtml(trafficText)}</b>`
-  );
-  if (cb.status === 'red_pause' && includeRedPauseAlert) {
+  const isRedPause = cb.status === 'red_pause';
+  const redModeSuffix = isRedPause ? ' [โหมดดูสถิติ - งดลงทุนจริง]' : '';
+
+  if (isRedPause && includeRedPauseAlert) {
     lines.push(
-      `🚨 <b>ป้ายเตือนสถานะพอร์ตสีแดง:</b> หลุดติดกัน ${cb.consecutiveMisses} งวดใน 3 งวดล่าสุด — <b>งดลงทุนชั่วคราว (สูตรกำลังปรับฐาน)</b>`
+      `🔴 <b>สถานะพอร์ต: งดลงทุนชั่วคราว</b> (สูตรกำลังปรับฐาน · หลุดติดกัน ${cb.consecutiveMisses} งวดใน 3 งวดล่าสุด)`
+    );
+  } else {
+    lines.push(
+      `${trafficEmoji} <b>สถานะพอร์ต (เช็ก 3 งวดล่าสุด):</b> <b>${escapeTelegramHtml(trafficText)}</b>`
     );
   }
 
@@ -189,19 +193,20 @@ export function formatTelegramSectionHtml(
 
   // 2. โซนที่ 1 (ชุดเลขเด่น 2 ตัว & เลขดับประจำหลัก)
   lines.push('');
-  lines.push(`<b>🎯 โซนที่ 1: ชุดเลขเด่น 2 ตัว (เน้นกลับหน้า-หลัง · ไม่ปักหลัก)</b>`);
+  lines.push(`<b>🎯 โซนที่ 1: ชุดเลขเด่น 2 ตัว (เน้นกลับหน้า-หลัง · ไม่ปักหลัก)${redModeSuffix}</b>`);
 
   if (includeSniper && focusW6) {
     const pairLabels = focusW6.focus2DPairs.slice(0, 5).map((p) =>
       p.straightPair === p.reversePair ? p.straightPair : `${p.straightPair}/${p.reversePair}`
     );
+    const expanded2D = Array.from(new Set(focusW6.focus2DExpandedNumbers));
     lines.push(
-      cb.status === 'red_pause'
-        ? `⏸️ ชุดเน้นติดดาว 5 คู่ (อ้างอิงระหว่างปรับฐาน): ${escapeTelegramHtml(pairLabels.join(' · '))}`
+      isRedPause
+        ? `⏸️ ชุดเน้นติดดาว 5 คู่ (ดูสถิติระหว่างปรับฐาน): ${escapeTelegramHtml(pairLabels.join(' · '))}`
         : `⭐ <b>ชุดเน้นติดดาว 5 คู่ (ไป-กลับ):</b> <b>${escapeTelegramHtml(pairLabels.join('  ·  '))}</b>`
     );
     lines.push(
-      `📋 คัดลอก 2 ตัวเด่น (${focusW6.focus2DExpandedNumbers.length} หาง): <code>${escapeTelegramHtml(focusW6.focus2DExpandedNumbers.join(','))}</code>`
+      `📋 คัดลอก 2 ตัวเด่น (${expanded2D.length} หาง): <code>${escapeTelegramHtml(expanded2D.join(','))}</code>`
     );
   }
 
@@ -218,13 +223,13 @@ export function formatTelegramSectionHtml(
         ? 'โหมดประหยัดทุน: วิน 5 หลัก (16 หาง / โต๊ด 10 ชุด)'
         : 'โหมดมาตรฐาน: วิน 6 หลัก (30 หาง / โต๊ด 20 ชุด)';
     const effectiveSetsCount =
-      cb.status === 'red_pause'
+      isRedPause
         ? 0
         : cb.status === 'yellow_nearmiss'
           ? 1
           : Math.max(1, Math.min(12, requestedBudgetCount));
     const statusNote =
-      cb.status === 'red_pause'
+      isRedPause
         ? 'งดลงทุนชั่วคราว (สูตรกำลังปรับฐาน)'
         : cb.status === 'yellow_nearmiss'
           ? `ลดสัดส่วนเฝ้าระวัง (${effectiveSetsCount} หน่วย)`
@@ -237,20 +242,23 @@ export function formatTelegramSectionHtml(
     const isWin5 = winMode === 'win5_budget';
     const coreDigits = isWin5 ? focusW6.win5CoreDigits : focusW6.win6CoreDigits;
     const toadSets = isWin5 ? focusW6.win5Toad10Sets : focusW6.win6Toad20Sets;
-    const twoDigitPerms = isWin5
-      ? focusW6.win5TwoDigit20Perms.slice(0, 16)
-      : focusW6.win6TwoDigit30Perms;
+    const twoDigitPerms = Array.from(
+      new Set(
+        isWin5 ? focusW6.win5TwoDigit20Perms.slice(0, 16) : focusW6.win6TwoDigit30Perms
+      )
+    );
+    const budget2DUnique = Array.from(new Set(focusW6.win6Budget2DPerms || []));
     const doubleSets = isWin5 ? focusW6.win5Doubles5Sets : focusW6.win6Doubles6Sets;
 
     const toadGrid = formatGridPreLines(toadSets, 5);
     lines.push('');
     lines.push(
       isWin5
-        ? `<b>✂️ โซนที่ 2 (โหมดประหยัดทุน): วิน 5 หลัก [${escapeTelegramHtml(coreDigits.join(' - '))}] (ตัดเลข ${escapeTelegramHtml(focusW6.win6LowestStatDigit)} สถิติต่ำสุด)</b>`
-        : `<b>🎲 โซนที่ 2 (โหมดมาตรฐาน): วิน 6 หลัก [${escapeTelegramHtml(coreDigits.join(' - '))}] (เน้นโต๊ด/ไม่ปักหลัก)</b>`
+        ? `<b>✂️ โซนที่ 2 (โหมดประหยัดทุน): วิน 5 หลัก [${escapeTelegramHtml(coreDigits.join(' - '))}] (ตัดเลข ${escapeTelegramHtml(focusW6.win6LowestStatDigit)} สถิติต่ำสุด)${redModeSuffix}</b>`
+        : `<b>🎲 โซนที่ 2 (โหมดมาตรฐาน): วิน 6 หลัก [${escapeTelegramHtml(coreDigits.join(' - '))}] (เน้นโต๊ด/ไม่ปักหลัก)${redModeSuffix}</b>`
     );
     lines.push(
-      `⭐ <b>3 ตัวโต๊ด ${toadSets.length} ชุด (เรียง 0 ท้าย)</b> (ไม่สนตำแหน่ง):`
+      `⭐ <b>3 ตัวโต๊ด ${toadSets.length} ชุด (เรียง 0 ท้าย)${redModeSuffix}</b> (ไม่สนตำแหน่ง):`
     );
     lines.push(`<pre>${escapeTelegramHtml(toadGrid)}</pre>`);
     lines.push(`📋 <b>คัดลอกโต๊ด ${toadSets.length} ชุด</b>:`);
@@ -258,11 +266,11 @@ export function formatTelegramSectionHtml(
 
     if (includeBackups) {
       lines.push(
-        `🛡️ <b>2 ตัววิน (${twoDigitPerms.length} หาง)</b>: <code>${escapeTelegramHtml(twoDigitPerms.join(','))}</code>`
+        `🛡️ <b>2 ตัววิน (${twoDigitPerms.length} หาง)${redModeSuffix}</b>: <code>${escapeTelegramHtml(twoDigitPerms.join(','))}</code>`
       );
-      if (!isWin5 && focusW6.win6Budget2DPerms && focusW6.win6Budget2DPerms.length > 0) {
+      if (!isWin5 && budget2DUnique.length > 0) {
         lines.push(
-          `✂️ <b>2 ตัวคัดเน้นประหยัดทุน (${focusW6.win6Budget2DPerms.length} หาง)</b>: <code>${escapeTelegramHtml(focusW6.win6Budget2DPerms.join(','))}</code>`
+          `✂️ <b>2 ตัวคัดเน้นประหยัดทุน (${budget2DUnique.length} หาง · คัดสถิติสูงสุด)${redModeSuffix}</b>: <code>${escapeTelegramHtml(budget2DUnique.join(','))}</code>`
         );
       }
       if (focusW6.win6Top3DoubleHedge) {

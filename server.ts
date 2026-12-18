@@ -403,23 +403,6 @@ function extractProvidedSecret(req: Request, headerNames: string[], allowQuery =
   return '';
 }
 
-function isAdminAuthorized(req: Request): boolean {
-  const expected = (process.env.ADMIN_API_SECRET || '').trim();
-  if (!expected) return true;
-  const provided = extractProvidedSecret(req, ['x-admin-secret'], false);
-  return timingSafeEqualStr(provided, expected);
-}
-
-function requireAdminSecret(req: Request, res: Response, next: NextFunction) {
-  if (!isAdminAuthorized(req)) {
-    return res.status(401).json({
-      success: false,
-      error: 'จำเป็นต้องยืนยันรหัส Admin Passcode (ADMIN_API_SECRET) ก่อนบันทึกหรือส่งข้อความ'
-    });
-  }
-  next();
-}
-
 function requireCronSecret(req: Request, res: Response, next: NextFunction) {
   const expected = (process.env.CRON_SECRET || '').trim();
   if (!expected) return next();
@@ -1287,7 +1270,6 @@ function getTelegramEnvStatus() {
     hasSupabasePersistence: Boolean(getSupabaseConfig()),
     hasKvPersistence: Boolean(getKvConfig()),
     hasCronSecret: Boolean((process.env.CRON_SECRET || '').trim()),
-    hasAdminSecret: Boolean((process.env.ADMIN_API_SECRET || '').trim()),
     latestDrawsByLottery
   };
 }
@@ -1449,24 +1431,15 @@ app.get('/api/telegram/config', (req: Request, res: Response) => {
   if (req.query.ping === '1') {
     return res.json({ ok: true });
   }
-  const authorized = isAdminAuthorized(req);
-  const safeConfig = authorized
-    ? telegramConfig
-    : {
-        ...telegramConfig,
-        botToken: '',
-        chatId: telegramConfig.chatId ? maskSecretValue(telegramConfig.chatId, 3, 3) : ''
-      };
   res.json({
     success: true,
-    adminAuthorized: authorized,
-    config: safeConfig,
+    config: telegramConfig,
     envStatus: getTelegramEnvStatus(),
     logs: telegramLogs.slice(0, 25)
   });
 });
 
-app.post('/api/telegram/config', requireAdminSecret, async (req: Request, res: Response) => {
+app.post('/api/telegram/config', async (req: Request, res: Response) => {
   const newConfig = req.body || {};
   telegramConfig = {
     ...telegramConfig,
@@ -1498,7 +1471,7 @@ app.post('/api/telegram/config', requireAdminSecret, async (req: Request, res: R
   });
 });
 
-app.post('/api/telegram/verify', requireAdminSecret, async (req: Request, res: Response) => {
+app.post('/api/telegram/verify', async (req: Request, res: Response) => {
   try {
     const envSecrets = getTelegramEnvSecrets();
     const tokenToCheck =
@@ -1567,7 +1540,7 @@ app.post('/api/telegram/verify', requireAdminSecret, async (req: Request, res: R
   }
 });
 
-app.post('/api/telegram/send', requireAdminSecret, async (req: Request, res: Response) => {
+app.post('/api/telegram/send', async (req: Request, res: Response) => {
   try {
     const {
       botToken,
