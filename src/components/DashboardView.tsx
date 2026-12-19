@@ -217,7 +217,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     try {
       await onRecalculateStats?.();
       setRecalcNotice(
-        `คำนวณสถิติย้อนหลัง ${w3Bt?.totalEvaluated ?? 200} งวดใหม่เรียบร้อย (เกณฑ์ 2 ตัวบน-ล่าง / 3 ตัวโต๊ด วิน 6 หลัก)`
+        `คำนวณสถิติย้อนหลัง ${w3Bt?.totalEvaluated ?? 200} งวดใหม่เรียบร้อย (เกณฑ์ชุดหลักจริง: เด่น 2 ตัว 10 หาง หรือ โต๊ด 20 ชุด)`
       );
       setTimeout(() => setRecalcNotice(null), 5000);
     } finally {
@@ -581,7 +581,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="pt-4 border-t border-slate-800 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-semibold text-emerald-300">
-                  แกนวิน 6 หลัก (C(6,3)=20 โต๊ด · ไฮไลต์สีแดง = สถิติต่ำสุดตัดเหลือวิน 5 หลักได้)
+                  แกนวิน 6 หลัก (4 ออกบ่อยใน 5 งวด + 2 ค้างนานใน 10 งวด · แดง = ตัดเหลือวิน 5 ได้)
                 </span>
                 <button
                   type="button"
@@ -650,7 +650,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </span>
                 {w3Bt && (
                   <span className="font-mono text-slate-300">
-                    Backtest {w3Bt.totalEvaluated} งวด: โต๊ด 20 ชุด{' '}
+                    Backtest {w3Bt.totalEvaluated} งวด (ชุดหลักจริง): โต๊ด 20 ชุด{' '}
                     <strong className="text-emerald-300">{w3Bt.win6Toad20WinRatePercent ?? 0}%</strong> · รวมเข้าเป้า{' '}
                     <strong className="text-amber-300">{w3Bt.primaryCombinedWinRatePercent ?? 0}%</strong>
                   </span>
@@ -667,7 +667,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   {cbVisual.icon}
                   <div className="space-y-1 min-w-0">
                     <div className={`text-xs font-semibold ${cbVisual.label}`}>
-                      สถานะพอร์ต (ตรวจ 2 ตัวบน-ล่าง / 3 ตัวโต๊ด วิน 6 หลัก · 3 งวดล่าสุด)
+                      สถานะพอร์ต (เขียว: เข้า ≥2/3 &amp; รอบล่าสุดไม่หลุด · เหลือง: ลดทุน 50% · แดง: หลุด 3/3)
                     </div>
                     <div className={`text-base font-extrabold ${cbVisual.title}`}>
                       {cb.statusTitle}
@@ -1169,13 +1169,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="space-y-1">
             <div className="text-xs font-medium text-rose-400 flex items-center gap-1.5">
               <Ban className="w-3.5 h-3.5" />
-              <span>Positional Avoid Digits · กรองเลขความน่าจะเป็นต่ำสุดจากสถิติ 7 งวด + ฐาน 200 งวด</span>
+              <span>Positional Avoid Digits · คัดเฉพาะ 4 ตัวเลขที่ไม่อยู่ในชุดวิน 6 หลัก</span>
             </div>
             <h2 className="text-lg sm:text-xl font-bold text-white">
               เลขดับ / เลขควรเลี่ยงประจำหลัก (พัน · ร้อย · สิบ · หน่วย)
             </h2>
             <p className="text-xs text-slate-400">
-              ตัวเลขความน่าจะเป็นต่ำสุดในแต่ละหลักจะถูกนำไปตัด/ลดน้ำหนักออกจากชุดตัวตรงโดยอัตโนมัติ (ไม่นำไปตัดชุดโต๊ด 20 ชุด)
+              บังคับเลือกเฉพาะจาก 4 ตัวเลขที่ไม่อยู่ในชุดวิน 6 หลักเท่านั้น เพื่อไม่ให้ขัดแย้งกับเลขเด่นในชุดวิน และตัดออกจากชุดตัวตรงอัตโนมัติ
             </p>
           </div>
         </div>
@@ -1684,7 +1684,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span>ตรวจ Backtest 200 งวด &amp; สถานะพอร์ต</span>
           </div>
           <p className="text-xs text-slate-400">
-            เทียบ Win Rate ชุดเด่น 2 ตัว, วิน 6 หลัก 20 โต๊ด และกฎหยุดพักเมื่อหลุดติดกัน 2 งวด
+            เทียบ Win Rate ชุดหลักจริง (2 ตัว 10 หาง / โต๊ด 20 ชุด) และกฎสีเขียว ≥2/3 งวด · เหลืองลดทุน 50%
           </p>
         </button>
 

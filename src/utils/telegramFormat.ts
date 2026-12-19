@@ -125,7 +125,6 @@ export function formatTelegramSectionHtml(
   const includeRedPauseAlert = options.includeRedPauseAlert !== false;
   const includeBackups = options.includeBackups !== false;
   const winMode = options.winMode === 'win5_budget' ? 'win5_budget' : 'win6_standard';
-  const requestedBudgetCount = options.budgetSetsCount ?? 3;
 
   const cb = pred.circuitBreaker;
   const lotteryName = escapeTelegramHtml(pred.lotteryName || meta.name);
@@ -138,8 +137,8 @@ export function formatTelegramSectionHtml(
     cb.status === 'red_pause'
       ? 'งดลงทุนชั่วคราว (สูตรกำลังปรับฐาน)'
       : cb.status === 'yellow_nearmiss'
-        ? 'เหลือง · เฝ้าระวัง 1 ชุด'
-        : 'เขียว · เดินหน้าตามแผน';
+        ? 'เหลือง · ลดทุน 50% (เฝ้าระวัง)'
+        : 'เขียว · เดินหน้าตามแผน 100%';
 
   const focusW6 = pred.focus2DAndWin6;
   const dynTop5 = pred.dynamicTop5Sources;
@@ -185,7 +184,7 @@ export function formatTelegramSectionHtml(
   }
 
   lines.push(
-    `📈 Backtest ${btWindow} งวด: เด่น 2 ตัว <b>${btFocus2DPct}%</b> | วิน 6 โต๊ด 20 ชุด <b>${btToad20Pct}%</b> | รวมเข้าเป้า <b>${btCombinedPct}%</b>`
+    `📈 Backtest ${btWindow} งวด: เด่น 2 ตัว 10 หาง <b>${btFocus2DPct}%</b> | โต๊ด 20 ชุด <b>${btToad20Pct}%</b> | รวมเข้าเป้า <b>${btCombinedPct}%</b>`
   );
   lines.push(
     `⚡ Dynamic Top <b>${activeCount}/22</b> แหล่ง (7 งวดล่าสุด): ${escapeTelegramHtml(top5Names.join(', ') || '-')}`
@@ -214,7 +213,7 @@ export function formatTelegramSectionHtml(
     const avoidStr = avoidPos
       .map((p) => `${p.positionLabel.replace('หลัก', '')}: ${p.avoidDigits.join('/')}`)
       .join(' | ');
-    lines.push(`🚫 <b>เลขดับ/ควรเลี่ยง 4 หลัก:</b> ${escapeTelegramHtml(avoidStr)}`);
+    lines.push(`🚫 <b>เลขดับ/ควรเลี่ยง 4 หลัก (นอกชุดวิน 6):</b> ${escapeTelegramHtml(avoidStr)}`);
   }
 
   if (includeScaling) {
@@ -222,17 +221,11 @@ export function formatTelegramSectionHtml(
       winMode === 'win5_budget'
         ? 'โหมดประหยัดทุน: วิน 5 หลัก (16 หาง / โต๊ด 10 ชุด)'
         : 'โหมดมาตรฐาน: วิน 6 หลัก (30 หาง / โต๊ด 20 ชุด)';
-    const effectiveSetsCount =
-      isRedPause
-        ? 0
-        : cb.status === 'yellow_nearmiss'
-          ? 1
-          : Math.max(1, Math.min(12, requestedBudgetCount));
     const statusNote =
       isRedPause
         ? 'งดลงทุนชั่วคราว (สูตรกำลังปรับฐาน)'
         : cb.status === 'yellow_nearmiss'
-          ? `ลดสัดส่วนเฝ้าระวัง (${effectiveSetsCount} หน่วย)`
+          ? `ลดทุน 50% เฝ้าระวัง (${cb.recommendedBudgetBaht} บ.)`
           : modeLabel;
     lines.push(`💰 แผนการเดินเงิน: <b>${escapeTelegramHtml(statusNote)}</b>`);
   }

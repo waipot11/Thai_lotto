@@ -1796,11 +1796,131 @@ function evaluateDynamicTop5SourcesLast7Draws(
   );
 }
 
-// Pure Math: Positional Avoid/Dead Digits (เลขดับ/ควรเลี่ยงในหลักพัน ร้อย สิบ หน่วย) from lowest statistical probability
+// Pure Math: Win-6 Core Formula
+// 4 most frequent digits from the last 5 draws + 2 longest-absent (overdue) digits from the last 10 draws
+export function computeWin6CoreDigitsByFreqAndOverdue(draws: LotteryDraw4D[]): {
+  win6CoreDigitsRanked: string[];
+  win6CoreDigits: string[];
+  win6Set: Set<string>;
+  hot4Digits: string[];
+  overdue2Digits: string[];
+  win6DigitStats: { digit: string; score: number; rank: number }[];
+  win6LowestStatDigit: string;
+  win5CoreDigits: string[];
+} {
+  const pool = selectFidelityPool(draws);
+  const sortedPool = [...pool].sort((a, b) => b.dateIso.localeCompare(a.dateIso));
+  const last5 = sortedPool.slice(0, Math.min(5, sortedPool.length));
+  const last10 = sortedPool.slice(0, Math.min(10, sortedPool.length));
+
+  const freq5All = Array(10).fill(0);
+  const freq5Tail3 = Array(10).fill(0);
+  const mostRecentIdx5 = Array(10).fill(99);
+  const freq10All = Array(10).fill(0);
+  const gap10 = Array(10).fill(last10.length);
+  const gapFull = Array(10).fill(sortedPool.length);
+
+  last5.forEach((draw, idx) => {
+    for (let pos = 0; pos < 4; pos++) {
+      const dg = Number(draw.number4D[pos]);
+      if (Number.isNaN(dg) || dg < 0 || dg > 9) continue;
+      freq5All[dg] += 1;
+      if (pos >= 1) freq5Tail3[dg] += 1;
+      if (mostRecentIdx5[dg] === 99) mostRecentIdx5[dg] = idx;
+    }
+  });
+
+  last10.forEach((draw, idx) => {
+    for (let pos = 0; pos < 4; pos++) {
+      const dg = Number(draw.number4D[pos]);
+      if (Number.isNaN(dg) || dg < 0 || dg > 9) continue;
+      freq10All[dg] += 1;
+      if (gap10[dg] === last10.length) gap10[dg] = idx;
+    }
+  });
+
+  sortedPool.forEach((draw, idx) => {
+    for (let pos = 0; pos < 4; pos++) {
+      const dg = Number(draw.number4D[pos]);
+      if (Number.isNaN(dg) || dg < 0 || dg > 9) continue;
+      if (gapFull[dg] === sortedPool.length) gapFull[dg] = idx;
+    }
+  });
+
+  // 1) Pick 4 most frequent digits from the last 5 draws
+  const hotRanked = Array.from({ length: 10 }, (_, d) => ({
+    digit: String(d),
+    freq5All: freq5All[d],
+    freq5Tail3: freq5Tail3[d],
+    mostRecentIdx5: mostRecentIdx5[d],
+    freq10All: freq10All[d]
+  })).sort(
+    (a, b) =>
+      b.freq5All - a.freq5All ||
+      b.freq5Tail3 - a.freq5Tail3 ||
+      a.mostRecentIdx5 - b.mostRecentIdx5 ||
+      b.freq10All - a.freq10All ||
+      Number(a.digit) - Number(b.digit)
+  );
+  const hot4Digits = hotRanked.slice(0, 4).map((x) => x.digit);
+  const hot4Set = new Set(hot4Digits);
+
+  // 2) Pick 2 longest-absent (overdue) digits from the last 10 draws (strictly distinct from hot4)
+  const coldRanked = Array.from({ length: 10 }, (_, d) => ({
+    digit: String(d),
+    gap10: gap10[d],
+    gapFull: gapFull[d],
+    freq10All: freq10All[d]
+  }))
+    .filter((x) => !hot4Set.has(x.digit))
+    .sort(
+      (a, b) =>
+        b.gap10 - a.gap10 ||
+        b.gapFull - a.gapFull ||
+        a.freq10All - b.freq10All ||
+        Number(a.digit) - Number(b.digit)
+    );
+  const overdue2Digits = coldRanked.slice(0, 2).map((x) => x.digit);
+
+  const win6CoreDigitsRanked = [...hot4Digits, ...overdue2Digits];
+  const win6CoreDigits = [...win6CoreDigitsRanked].sort((a, b) => Number(a) - Number(b));
+  const win6Set = new Set(win6CoreDigits);
+
+  const win6DigitStats = win6CoreDigitsRanked.map((digit, idx) => {
+    const d = Number(digit);
+    const isHot = idx < 4;
+    const score = isHot
+      ? Math.round((freq5All[d] * 10 + freq5Tail3[d] * 2.5 + freq10All[d] * 0.5) * 10) / 10
+      : Math.round((gap10[d] * 3 + Math.min(20, gapFull[d]) * 0.8) * 10) / 10;
+    return {
+      digit,
+      score,
+      rank: idx + 1
+    };
+  });
+
+  const win6LowestStatDigit = win6CoreDigitsRanked[5] || win6CoreDigitsRanked[win6CoreDigitsRanked.length - 1];
+  const win5CoreDigits = [...win6CoreDigitsRanked.slice(0, 5)].sort((a, b) => Number(a) - Number(b));
+
+  return {
+    win6CoreDigitsRanked,
+    win6CoreDigits,
+    win6Set,
+    hot4Digits,
+    overdue2Digits,
+    win6DigitStats,
+    win6LowestStatDigit,
+    win5CoreDigits
+  };
+}
+
+// Pure Math: Positional Avoid/Dead Digits (เลขดับ/ควรเลี่ยงในหลักพัน ร้อย สิบ หน่วย)
+// Strictly selected ONLY from the 4 digits NOT inside the Win-6 set (zero conflict guaranteed)
 function computeAvoidDigitsByPosition(
   stats: Positional4DStats,
   dualWindow: ReturnType<typeof computeDualWindowMomentum>,
-  top5PosVoteCounts: number[][]
+  top5PosVoteCounts: number[][],
+  excludedWin6Digits?: Set<string>
 ): [
   AvoidDigitPositionItem,
   AvoidDigitPositionItem,
@@ -1814,7 +1934,12 @@ function computeAvoidDigitsByPosition(
     const dwItems = dualWindow.posMetrics[posIdx].items;
     const posAnchors = new Set(dualWindow.anchorDigitsByPos[posIdx]);
 
-    const rankedLow: (AvoidDigitStatEntry & { protectedFlag: boolean })[] = posStat.digits
+    const candidateDigits =
+      excludedWin6Digits && excludedWin6Digits.size > 0
+        ? posStat.digits.filter((item) => !excludedWin6Digits.has(item.digit))
+        : posStat.digits;
+
+    const rankedLow: (AvoidDigitStatEntry & { protectedFlag: boolean })[] = candidateDigits
       .map((item) => {
         const dNum = Number(item.digit);
         const dw = dwItems[dNum];
@@ -1846,14 +1971,16 @@ function computeAvoidDigitsByPosition(
 
     const picked = rankedLow.slice(0, 2);
     const avoidDigits = picked.map((x) => x.digit);
-    const lowestProbStats: AvoidDigitStatEntry[] = rankedLow.slice(0, 4).map(({ protectedFlag: _pf, ...rest }) => rest);
+    const lowestProbStats: AvoidDigitStatEntry[] = rankedLow
+      .slice(0, 4)
+      .map(({ protectedFlag: _pf, ...rest }) => rest);
 
     return {
       positionIndex: posIdx,
       positionLabel: positionNames[posIdx],
       avoidDigits,
       lowestProbStats,
-      rationale: `${positionNames[posIdx]} เลี่ยง ${picked.map((x) => `${x.digit} (${x.probPct}%)`).join(' · ')}`
+      rationale: `${positionNames[posIdx]} เลี่ยง ${picked.map((x) => `${x.digit} (${x.probPct}%)`).join(' · ')} (คัดเฉพาะนอกชุดวิน 6 หลัก)`
     };
   });
 
@@ -1892,7 +2019,8 @@ export function computeAvoidDigitsForDraws(
       if (dg >= 0 && dg <= 9) top5PosVoteCounts[pos][dg] += 1;
     }
   });
-  return computeAvoidDigitsByPosition(stats, dualWindow, top5PosVoteCounts);
+  const win6Selection = computeWin6CoreDigitsByFreqAndOverdue(validDraws);
+  return computeAvoidDigitsByPosition(stats, dualWindow, top5PosVoteCounts, win6Selection.win6Set);
 }
 
 // Helper: Score every digit 0-9 at each of the 4 positions using ONLY prior draws (zero look-ahead)
@@ -1902,7 +2030,8 @@ function scoreDigitsForSniper4D(
   lotteryType: Lottery4DType = 'lao',
   dayOfWeek = 'วันพุธ',
   precomputedWindow7Hits?: number[],
-  precomputedWindow7Quality?: number[]
+  precomputedWindow7Quality?: number[],
+  excludedWin6Digits?: Set<string>
 ) {
   const pool = selectFidelityPool(historyDraws);
   const tuning = LOTTERY_TUNING_PROFILE[lotteryType];
@@ -1936,7 +2065,12 @@ function scoreDigitsForSniper4D(
     });
   });
 
-  const avoidDigitsByPosition = computeAvoidDigitsByPosition(stats, dualWindow, top5PosVoteCounts);
+  const avoidDigitsByPosition = computeAvoidDigitsByPosition(
+    stats,
+    dualWindow,
+    top5PosVoteCounts,
+    excludedWin6Digits
+  );
   const avoidSets = avoidDigitsByPosition.map((item) => new Set(item.avoidDigits));
 
   const rankedByPos = ([0, 1, 2, 3] as const).map((posIdx) => {
@@ -2033,6 +2167,10 @@ export function generateConfidenceWeightedSniper4D(
   deepAnalysis: DeepAnalysisSection4D;
   rawSourceDigits22: [string, string, string, string][];
 } {
+  // Compute Win-6 FIRST (4 hottest in last 5 draws + 2 longest-absent in last 10 draws)
+  // so Avoid Digits are guaranteed to come strictly from the 4 digits OUTSIDE Win-6
+  const win6Selection = computeWin6CoreDigitsByFreqAndOverdue(historyDraws);
+
   const {
     stats,
     dualWindow,
@@ -2052,7 +2190,8 @@ export function generateConfidenceWeightedSniper4D(
     lotteryType,
     dayOfWeek,
     precomputedWindow7Hits,
-    precomputedWindow7Quality
+    precomputedWindow7Quality,
+    win6Selection.win6Set
   );
   const positionNames = ['หลักพัน', 'หลักร้อย', 'หลักสิบ', 'หลักหน่วย'];
   const avoidPosSets = avoidDigitsByPosition.map((item) => new Set(item.avoidDigits));
@@ -2919,49 +3058,18 @@ export function generateConfidenceWeightedSniper4D(
   };
 
   // ================= PRIMARY FOCUS ENGINE: ชุดเลขเด่น 2 ตัว & วิน 6 หลัก (เน้นโต๊ด/ไม่ปักหลัก) =================
-  // Computed strictly from Top 5 Active Sources (7-draw lookback) + Dual-Window 60/40 + Markov + minus Avoid Digits
-  const top5UniqueDigits = new Set<string>();
-  const top5AllSourceDigits: string[] = [];
-  definitions.forEach((def, idx) => {
-    if (!dynamicProfile.top5Set.has(idx)) return;
-    def.digits4D.forEach((dg) => {
-      top5UniqueDigits.add(dg);
-      top5AllSourceDigits.push(dg);
-    });
-  });
-
-  const win6DigitScores = Array.from({ length: 10 }, (_, dNum) => {
-    const dg = String(dNum);
-    const dw3 = dw3dItems[dNum];
-    const dwOverall = dualWindow.overallItems[dNum];
-    const t5Tens = top5PosVoteCounts[2][dNum] || 0;
-    const t5Units = top5PosVoteCounts[3][dNum] || 0;
-    const t5Hund = top5PosVoteCounts[1][dNum] || 0;
-    const t5AnyCount = top5AllSourceDigits.filter((x) => x === dg).length;
-    const avoidCountInTail3 =
-      (avoidPosSets[1].has(dg) ? 1 : 0) +
-      (avoidPosSets[2].has(dg) ? 1.5 : 0) +
-      (avoidPosSets[3].has(dg) ? 1.5 : 0);
-    const isAnchor = anchor3DSet.has(dg) || dualWindow.anchorDigitsOverall.includes(dg);
-    const score =
-      dw3.dual3D * 1.9 +
-      dwOverall.dualScore * 0.85 +
-      (t5Tens * 5.2 + t5Units * 5.2 + t5Hund * 3.8 + t5AnyCount * 1.4) +
-      (isAnchor ? 4.5 : 0) -
-      avoidCountInTail3 * 2.8;
-    return { digit: dg, score, dual3D: dw3.dual3D };
-  }).sort((a, b) => b.score - a.score || b.dual3D - a.dual3D || Number(a.digit) - Number(b.digit));
-
-  const win6DigitStats = win6DigitScores.slice(0, 6).map((x, idx) => ({
-    digit: x.digit,
-    score: Math.round(x.score * 10) / 10,
-    rank: idx + 1
-  }));
-  const win6CoreDigitsRanked = win6DigitStats.map((x) => x.digit);
-  const win6LowestStatDigit = win6CoreDigitsRanked[5] || win6CoreDigitsRanked[win6CoreDigitsRanked.length - 1];
-  const win6CoreDigits = [...win6CoreDigitsRanked].sort((a, b) => Number(a) - Number(b));
-  const win6Set = new Set(win6CoreDigits);
-  const win5CoreDigits = [...win6CoreDigitsRanked.slice(0, 5)].sort((a, b) => Number(a) - Number(b));
+  // Win-6 = 4 most frequent digits from the last 5 draws + 2 longest-absent digits from the last 10 draws
+  // Avoid Digits are strictly chosen from the remaining 4 digits outside this Win-6 set.
+  const {
+    win6DigitStats,
+    win6CoreDigitsRanked,
+    win6LowestStatDigit,
+    win6CoreDigits,
+    win6Set,
+    win5CoreDigits,
+    hot4Digits,
+    overdue2Digits
+  } = win6Selection;
 
   const formatThreeDigitToadZeroLast = (d1: string, d2: string, d3: string): string => {
     return [d1, d2, d3]
@@ -3188,7 +3296,7 @@ export function generateConfidenceWeightedSniper4D(
     win5Doubles5Sets,
     win6FilteredStraightSets,
     avoidDigitsByPosition,
-    summaryNote: `โฟกัส 2 ตัวเด่น (กลับหน้า-หลัง): ${combinedFocus2DPairs.map((p) => p.straightPair).join(' · ')} | วิน 6 หลัก [${win6CoreDigits.join('-')}] (ต่ำสุด: ${win6LowestStatDigit} · ตัดออกเหลือวิน 5 หลัก 10 โต๊ด)`
+    summaryNote: `โฟกัส 2 ตัวเด่น (กลับหน้า-หลัง): ${combinedFocus2DPairs.map((p) => p.straightPair).join(' · ')} | วิน 6 หลัก [${win6CoreDigits.join('-')}] (ออกบ่อย 5 งวด: ${hot4Digits.join('-')} + ค้างนาน 10 งวด: ${overdue2Digits.join('-')})`
   };
 
   return {
@@ -3306,6 +3414,8 @@ export function evaluateMultiRegimeBacktest(
   const rolling7Hits: boolean[][] = Array.from({ length: 22 }, () => []);
   const rolling7Quality: number[][] = Array.from({ length: 22 }, () => []);
   const sourceTotalHits = Array(22).fill(0);
+  // Causal rolling buffer of the last 3 primary outcomes (oldest -> newest)
+  const recent3WinsBuffer: boolean[] = [];
 
   const sortStr = (s: string) => s.split('').sort().join('');
 
@@ -3369,8 +3479,9 @@ export function evaluateMultiRegimeBacktest(
     if (hitSmartTrim60) smartTrim60HitCount++;
     smartTrim60TotalStakeBaht += wheeling3D.smartTrim60Sets.length;
 
-    // Causal Primary Strategy Evaluation:
-    // เข้าเป้าเมื่อถูก "2 ตัวบน-ล่าง" หรือ "3 ตัวโต๊ด" จากชุดวิน 6 หลัก (และชุดเลขเด่น 2 ตัว)
+    // Causal Primary Strategy Evaluation (strictly real recommended sets ONLY):
+    // 2 ตัวเด่น 10 หาง (focus2DExpandedNumbers) OR 3 ตัวโต๊ด 20 ชุด (win6Toad20Sets)
+    // Do NOT include the 30-set 2D win pool (win6TwoDigit30Perms / win6Doubles6Sets) in primaryCombinedHitCount or isWin!
     const targetLast3ZeroLast = targetLast3
       .split('')
       .sort((x, y) => {
@@ -3379,36 +3490,40 @@ export function evaluateMultiRegimeBacktest(
         return Number(x) - Number(y);
       })
       .join('');
+    const focus2DTop10 = focus2DAndWin6.focus2DExpandedNumbers.slice(0, 10);
     const hitFocus2D =
-      focus2DAndWin6.focus2DExpandedNumbers.includes(targetLast2) ||
-      focus2DAndWin6.focus2DExpandedNumbers.includes(targetFront2);
+      focus2DTop10.includes(targetLast2) ||
+      focus2DTop10.includes(targetFront2);
     const hitWin6Toad20 = focus2DAndWin6.win6Toad20Sets.includes(targetLast3ZeroLast);
     const hitWin6TwoTopBottom =
       focus2DAndWin6.win6TwoDigit30Perms.includes(targetLast2) ||
       focus2DAndWin6.win6TwoDigit30Perms.includes(targetFront2) ||
       focus2DAndWin6.win6Doubles6Sets.includes(targetLast2) ||
       focus2DAndWin6.win6Doubles6Sets.includes(targetFront2);
-    const matched2DValue =
-      focus2DAndWin6.win6TwoDigit30Perms.includes(targetLast2) ||
-      focus2DAndWin6.win6Doubles6Sets.includes(targetLast2) ||
-      focus2DAndWin6.focus2DExpandedNumbers.includes(targetLast2)
-        ? targetLast2
-        : targetFront2;
+    const matched2DValue = focus2DTop10.includes(targetLast2) ? targetLast2 : targetFront2;
     if (hitFocus2D) focus2DHitCount++;
     if (hitWin6Toad20) win6Toad20HitCount++;
     if (hitWin6TwoTopBottom) win6Two15HitCount++;
-    if (hitFocus2D || hitWin6Toad20 || hitWin6TwoTopBottom) primaryCombinedHitCount++;
+    if (hitFocus2D || hitWin6Toad20) primaryCombinedHitCount++;
 
-    // Strict 3-Draw Portfolio Rule BEFORE placing bet on this draw:
-    // If consecutive misses >= 2 (missed 2+ consecutive draws in recent 3), trigger Red Pause (0 Baht stake)
+    // Stricter 3-Draw Portfolio Rule BEFORE placing bet on this draw:
+    // Green (100% / 360 บ.): >= 2 wins in last 3 draws AND immediately previous draw did NOT miss
+    // Yellow (50% / 180 บ.): immediately previous draw missed OR < 2 wins in last 3 draws (not 0/3)
+    // Red (0% / 0 บ.): missed all 3 of last 3 draws (0/3)
+    const winsInLast3Before = recent3WinsBuffer.filter(Boolean).length;
+    const prevDrawMissedBefore =
+      recent3WinsBuffer.length > 0 && !recent3WinsBuffer[recent3WinsBuffer.length - 1];
     let stateAtDraw: CircuitBreakerState = 'normal';
-    let setsPlayedCount = 3; // Normal budget 3 units (360 Baht)
-    if (consecutiveMisses >= 2) {
+    let setsPlayedCount = 3; // Normal budget 100% = 360 Baht
+    let stakeBaht = 360;
+    if (recent3WinsBuffer.length >= 3 && winsInLast3Before === 0) {
       stateAtDraw = 'red_pause';
       setsPlayedCount = 0;
-    } else if (consecutiveMisses === 1) {
+      stakeBaht = 0;
+    } else if (prevDrawMissedBefore || (recent3WinsBuffer.length >= 2 && winsInLast3Before < 2)) {
       stateAtDraw = 'yellow_nearmiss';
-      setsPlayedCount = 1;
+      setsPlayedCount = 2; // 50% reduced budget = 180 Baht
+      stakeBaht = 180;
     }
 
     const candidateSetsAll = isWin4Mode
@@ -3416,12 +3531,9 @@ export function evaluateMultiRegimeBacktest(
       : sniperSets.slice(0, 4).map((s) => s.number4D);
 
     const activeSets = candidateSetsAll.slice(0, setsPlayedCount);
-    const stakeBaht = stateAtDraw === 'red_pause' ? 0 : setsPlayedCount * unitCost;
 
     const actual4D = targetDraw.number4D;
-    const actual4DSorted = sortStr(actual4D);
     const actual3 = actual4D.slice(-3);
-    const actual3Sorted = sortStr(actual3);
     const actual2 = actual4D.slice(-2);
 
     let bestHit: Backtest4DAuditRow['hitType'] = 'cold_miss';
@@ -3431,78 +3543,45 @@ export function evaluateMultiRegimeBacktest(
 
     const setsToCheck = stateAtDraw === 'red_pause' ? candidateSetsAll : activeSets;
 
-    // Evaluate Primary Win-6 hits first: 3 ตัวโต๊ด OR 2 ตัวบน-ล่าง จากชุดวิน 6 หลัก / เด่น 2 ตัว
+    // Evaluate ONLY Primary Recommended Sets for win/loss & circuit breaker honesty:
+    // 1) 3 ตัวโต๊ด 20 ชุด (win6Toad20Sets)
+    // 2) 2 ตัวเด่น 10 หาง (focus2DExpandedNumbers)
     if (hitWin6Toad20) {
       bestHit = '3d_back';
       if (stateAtDraw !== 'red_pause') {
         payoutBaht = Math.max(payoutBaht, stateAtDraw === 'normal' ? 1800 : 900);
       }
     }
-    if (hitFocus2D || hitWin6TwoTopBottom) {
+    if (hitFocus2D) {
       if (bestHit === 'cold_miss') bestHit = '2d_back';
       if (stateAtDraw !== 'red_pause') {
-        const win2Payout = hitFocus2D
-          ? stateAtDraw === 'normal' ? 1080 : 600
-          : stateAtDraw === 'normal' ? 720 : 420;
-        payoutBaht = Math.max(payoutBaht, win2Payout);
+        payoutBaht = Math.max(payoutBaht, stateAtDraw === 'normal' ? 1080 : 540);
       }
     }
 
-    // Also evaluate 4D / Win-4 sniper coverage for additional prize hits & overlap diagnostics
+    // Secondary diagnostic overlap check only (does NOT turn a miss into a win)
     if (isWin4Mode) {
       for (const pred3 of setsToCheck) {
         const overlap3 = countDigitOverlap4D(pred3, actual3);
         if (overlap3 > bestOverlap) bestOverlap = overlap3;
-        if (pred3 === actual3) {
-          bestHit = '3d_back';
-          if (stateAtDraw !== 'red_pause') {
-            payoutBaht = Math.max(payoutBaht, stateAtDraw === 'normal' ? 60000 : 51000);
-          }
-        } else if (overlap3 >= 2) {
-          hasNearMissOverlap = true;
-        }
-      }
-      if (!hitWin6Toad20 && win4Breakdown.threeDigitStraight24Sets.includes(actual3)) {
-        bestHit = '3d_back';
-        if (stateAtDraw !== 'red_pause') {
-          payoutBaht = Math.max(payoutBaht, stateAtDraw === 'normal' ? 10000 : 3000);
-        }
+        if (overlap3 >= 2) hasNearMissOverlap = true;
       }
     } else {
       for (const pred of setsToCheck) {
         const overlap = countDigitOverlap4D(pred, actual4D);
         if (overlap > bestOverlap) bestOverlap = overlap;
-
-        if (pred === actual4D) {
-          bestHit = '4d_straight';
-          if (stateAtDraw !== 'red_pause') payoutBaht = Math.max(payoutBaht, 100000);
-        } else if (sortStr(pred) === actual4DSorted) {
-          if (bestHit !== '4d_straight') bestHit = '4d_toad';
-          if (stateAtDraw !== 'red_pause') payoutBaht = Math.max(payoutBaht, 4000);
-        } else if (pred.slice(-3) === actual3 || sortStr(pred.slice(-3)) === actual3Sorted) {
-          if (bestHit !== '4d_straight' && bestHit !== '4d_toad') bestHit = '3d_back';
-          if (stateAtDraw !== 'red_pause') payoutBaht = Math.max(payoutBaht, pred.slice(-3) === actual3 ? 3000 : 1500);
-        } else if (pred.slice(-2) === actual2) {
-          if (bestHit === 'cold_miss') bestHit = '2d_back';
-          if (stateAtDraw !== 'red_pause') payoutBaht = Math.max(payoutBaht, 1200);
-        } else if (overlap >= 2 || hasTwoDigitToadOrStraightOverlap(pred, actual4D)) {
+        if (overlap >= 2 || hasTwoDigitToadOrStraightOverlap(pred, actual4D)) {
           hasNearMissOverlap = true;
         }
       }
     }
 
-    const isWin =
-      bestHit === '4d_straight' ||
-      bestHit === '4d_toad' ||
-      bestHit === '3d_back' ||
-      bestHit === '2d_back';
+    const isWin = hitFocus2D || hitWin6Toad20;
     if (!isWin && hasNearMissOverlap) {
       bestHit = 'near_miss';
     }
     const isNearMiss = bestHit === 'near_miss';
 
-    if (bestHit === '4d_straight') win4StraightCount++;
-    if (bestHit === '4d_toad') win4ToadCount++;
     if (bestHit === '3d_back') win3BackCount++;
     if (bestHit === '2d_back') win2BackCount++;
     if (isWin) totalWinningDraws++;
@@ -3517,6 +3596,9 @@ export function evaluateMultiRegimeBacktest(
     if (cumulativeProfit > peakEquity) peakEquity = cumulativeProfit;
     const dd = peakEquity - cumulativeProfit;
     if (dd > maxDrawdownBaht) maxDrawdownBaht = dd;
+
+    recent3WinsBuffer.push(isWin);
+    if (recent3WinsBuffer.length > 3) recent3WinsBuffer.shift();
 
     if (isWin) {
       if (tempLossRun > 0) losingRunLengths.push(tempLossRun);
@@ -3567,10 +3649,8 @@ export function evaluateMultiRegimeBacktest(
         ? `เข้าวิน 6 หลัก 3 ตัวโต๊ด (${actual3})`
         : `เข้า 3 ตัวท้าย (${actual3})`,
       '2d_back': hitFocus2D
-        ? `เข้าชุดเลขเด่น 2 ตัว (${matched2DValue})`
-        : hitWin6TwoTopBottom
-          ? `เข้าวิน 6 หลัก 2 ตัวบน-ล่าง (${matched2DValue})`
-          : `เข้า 2 ตัวท้ายตรง (${actual2})`,
+        ? `เข้าชุดเลขเด่น 2 ตัว 10 หาง (${matched2DValue})`
+        : `เข้า 2 ตัวท้ายตรง (${actual2})`,
       'near_miss': `เฉียดเข้าเป้า (ติดตัวเลข ${bestOverlap}/${denomDigits} ตัว · เกาะกลุ่ม)`,
       'cold_miss': `หลุดขาด (ติดเลข ${bestOverlap}/${denomDigits} ตัว)`
     };
@@ -3594,7 +3674,7 @@ export function evaluateMultiRegimeBacktest(
       circuitBreakerStateAtDraw: stateAtDraw,
       detailText:
         stateAtDraw === 'yellow_nearmiss'
-          ? `${detailMap[bestHit]} · [โหมดเฝ้าระวัง 120 บ.]`
+          ? `${detailMap[bestHit]} · [โหมดเฝ้าระวัง ลดทุน 50% (180 บ.)]`
           : stateAtDraw === 'red_pause'
             ? `${detailMap[bestHit]} · [งดลงทุนชั่วคราว (สูตรกำลังปรับฐาน)]`
             : detailMap[bestHit]
@@ -3689,31 +3769,41 @@ export function evaluateMultiRegimeBacktest(
   const focusPairsPreview = latestPredictionPreview.focus2DAndWin6.focus2DPrimary4.join(' · ');
   const win6Preview = latestPredictionPreview.focus2DAndWin6.win6CoreDigits.join('-');
 
+  const recent3WinCount = recent3.filter((r) => r.isWin).length;
+  const prevDrawMissed = recent3.length > 0 && !recent3[0].isWin;
+
   let cbStatus: CircuitBreakerState = 'normal';
-  let cbTitle = 'ปกติ — สูตรเดินหน้าเสถียร';
-  let cbBadge = 'สถานะสีเขียว · เดินหน้าตามแผน 2 ตัวเด่น & วิน 6 หลัก';
+  let cbTitle = 'ปกติ — เข้าเป้า ≥2 ใน 3 งวด & งวดล่าสุดไม่หลุด';
+  let cbBadge = 'สถานะสีเขียว · เดินหน้าตามแผน 100% (360 บ.)';
   let recSets = 3;
   let recBudget = 360;
-  let defRec = `เดินหน้าชุดเลขเด่น 2 ตัว (${focusPairsPreview}) และวิน 6 หลัก [${win6Preview}] โต๊ด 20 ชุด (งบแนะนำ 360 บ.)`;
-  let cbReason = `สถิติ 3 งวดล่าสุดอยู่ในเกณฑ์ปกติ (ตรวจ 2 ตัวบน-ล่าง / 3 ตัวโต๊ด จากวิน 6 หลัก · หลุดต่อเนื่อง ${effectiveConsecutiveMisses} งวด · เฉลี่ยหลุดต่อเนื่องของ${shortLotName} ${naturalLosingStreakAvg} งวด)`;
+  let defRec = `เดินหน้าชุดเลขเด่น 2 ตัว (${focusPairsPreview}) และวิน 6 หลัก [${win6Preview}] โต๊ด 20 ชุด (งบแนะนำ 360 บ. · 100%)`;
+  let cbReason = `สถิติ 3 งวดล่าสุดเข้าเป้า ${recent3WinCount}/${recent3.length} งวด และงวดล่าสุดไม่หลุด (ตรวจเฉพาะชุดหลัก: เด่น 2 ตัว 10 หาง หรือ โต๊ด 20 ชุด · เฉลี่ยหลุดต่อเนื่องของ${shortLotName} ${naturalLosingStreakAvg} งวด)`;
 
-  // Requirement #4: Check last 3 draws; if consecutive misses >= 2 -> red pause 'งดลงทุนชั่วคราว (สูตรกำลังปรับฐาน)'
-  if (effectiveConsecutiveMisses >= 2) {
+  // Stricter Portfolio Rule:
+  // - Red: missed all 3 of the last 3 draws (0/3) -> 0 Baht pause
+  // - Yellow: immediately previous draw missed OR fewer than 2 hits in last 3 draws -> 50% budget (180 Baht)
+  // - Green: >= 2 hits in last 3 draws AND immediately previous draw did NOT miss -> 100% budget (360 Baht)
+  if (recent3.length >= 3 && recent3WinCount === 0) {
     cbStatus = 'red_pause';
     cbTitle = 'งดลงทุนชั่วคราว (สูตรกำลังปรับฐาน)';
-    cbBadge = 'สถานะสีแดง · งดลงทุนชั่วคราว (สูตรกำลังปรับฐาน)';
+    cbBadge = 'สถานะสีแดง · งดลงทุนชั่วคราว (0 บ.)';
     recSets = 0;
     recBudget = 0;
-    defRec = `งดลงทุนชั่วคราว (งบ 0 บ.) — ระบบตรวจพบหลุดติดกัน ${effectiveConsecutiveMisses} งวดจาก 3 งวดล่าสุด (ไม่ถูกทั้ง 2 ตัวบน-ล่างและ 3 ตัวโต๊ดวิน 6 หลัก) รอจังหวะสูตรปรับฐานรอบใหม่`;
-    cbReason = `เช็กสถิติย้อนหลัง 3 งวดล่าสุดตามเกณฑ์วิน 6 หลัก (2 ตัวบน-ล่าง หรือ 3 ตัวโต๊ด) พบหลุดติดกัน ${effectiveConsecutiveMisses} งวด (>= 2 งวด) ระบบจึงแสดงคำเตือนอัตโนมัติเพื่อรักษาพอร์ต`;
-  } else if (effectiveConsecutiveMisses === 1) {
+    defRec = `งดลงทุนชั่วคราว (งบ 0 บ.) — ชุดหลักหลุดครบทั้ง 3 งวดล่าสุด (0/3 งวด · ไม่เข้าทั้ง 2 ตัว 10 หางและ 3 ตัวโต๊ด 20 ชุด) รอจังหวะสูตรปรับฐานรอบใหม่`;
+    cbReason = `เช็กสถิติย้อนหลัง 3 งวดล่าสุดจากชุดหลักจริง (เด่น 2 ตัว 10 หาง หรือ โต๊ด 20 ชุด) พบหลุดครบ 3 งวดติด (0/3) ระบบจึงขึ้นเตือนสีแดงอัตโนมัติ`;
+  } else if (prevDrawMissed || (recent3.length >= 2 && recent3WinCount < 2)) {
     cbStatus = 'yellow_nearmiss';
-    cbTitle = 'เฝ้าระวัง — หลุด 1 งวดล่าสุด (ลดงบประคองพอร์ต)';
-    cbBadge = 'สถานะสีเหลือง · ลดขนาดพอร์ตเฝ้าระวัง (120 บ.)';
-    recSets = 1;
-    recBudget = 120;
-    defRec = `ลดขนาดพอร์ตเหลือ 120 บ. เล่นเฉพาะ 2 ตัวเด่นกลับหน้า-หลัง [${latestPredictionPreview.focus2DAndWin6.focus2DPrimary4.slice(0, 2).join(' · ')}] เพื่อรอดูจังหวะงวดถัดไป`;
-    cbReason = `งวดล่าสุดหลุด 1 งวดจาก 3 งวดล่าสุดตามเกณฑ์วิน 6 หลัก (ยังไม่ถึงเกณฑ์หลุดติดกัน 2 งวด) ระบบปรับลดงบลงเพื่อรอความแม่นยำรอบถัดไป`;
+    cbTitle = prevDrawMissed
+      ? `เฝ้าระวัง — งวดล่าสุดหลุด (ลดทุน 50% · เข้า ${recent3WinCount}/${recent3.length} งวด)`
+      : `เฝ้าระวัง — เข้าไม่ถึง 2/3 งวดล่าสุด (ลดทุน 50% · เข้า ${recent3WinCount}/${recent3.length} งวด)`;
+    cbBadge = 'สถานะสีเหลือง · ลดทุน 50% (180 บ.)';
+    recSets = 2;
+    recBudget = 180;
+    defRec = `ลดทุน 50% เหลือ 180 บ. เน้นเฉพาะคู่เด่น 2 ตัว [${latestPredictionPreview.focus2DAndWin6.focus2DPrimary4.slice(0, 3).join(' · ')}] เพื่อประคองพอร์ตจนกว่าจะเข้าเป้า ≥2 ใน 3 งวด`;
+    cbReason = prevDrawMissed
+      ? `งวดล่าสุดหลุด (เข้าเป้า ${recent3WinCount}/${recent3.length} งวดใน 3 งวดล่าสุด · ไม่เข้าเกณฑ์สีเขียวที่ต้องเข้า ≥2/3 และงวดล่าสุดไม่หลุด) ระบบจึงปรับลดทุน 50% เหลือ 180 บ.`
+      : `สถิติ 3 งวดล่าสุดเข้าเป้า ${recent3WinCount}/${recent3.length} งวด (ต่ำกว่าเกณฑ์ ≥2 ใน 3 งวด) ระบบจึงปรับลดทุน 50% เหลือ 180 บ.`;
   }
 
   const circuitBreaker: CircuitBreakerAnalysis = {
@@ -3973,7 +4063,7 @@ export function build4DPredictionSummary(
     collisionMatrix: sniperData.collisionMatrix,
     deepAnalysis: sniperData.deepAnalysis,
     narrative:
-      `คัด ${activeTop5Names} จาก 22 แหล่งเด่นสุดใน 7 งวดล่าสุด · เด่น 2 ตัว [${top2Summary}] & วิน 6 หลัก [${win6Summary}] (โต๊ด 20 ชุด / 2 ตัว 15 คู่) · สถานะพอร์ต: ${cb.statusBadgeText}`,
+      `คัด ${activeTop5Names} จาก 22 แหล่งเด่นสุดใน 7 งวดล่าสุด · เด่น 2 ตัว 10 หาง [${top2Summary}] & วิน 6 หลัก [${win6Summary}] (ออกบ่อย 5 งวด + ค้างนาน 10 งวด) · สถานะพอร์ต: ${cb.statusBadgeText}`,
     generatedAt: new Date().toISOString(),
     latestDrawDateIso: freshness.latestDrawDateIso,
     latestDrawDateStr: freshness.latestDrawDateStr,

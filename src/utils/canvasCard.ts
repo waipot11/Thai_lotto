@@ -63,10 +63,10 @@ export function renderLotteryCardToCanvas(
   ctx.fillStyle = isRed ? '#ffe4e6' : isYellow ? '#fef3c7' : '#d1fae5';
   ctx.font = 'bold 26px "Prompt", sans-serif';
   const statusHeadline = isRed
-    ? `ป้ายเตือนพอร์ต: งดลงทุนชั่วคราว (สูตรกำลังปรับฐาน) · หลุดติดกัน ${cb.consecutiveMisses} งวด`
+    ? `ป้ายเตือนพอร์ต: งดลงทุนชั่วคราว (สูตรกำลังปรับฐาน) · หลุดครบ 3/3 งวดล่าสุด`
     : isYellow
-      ? `สถานะพอร์ต: สีเหลือง เฝ้าระวัง (ลดงบ ${cb.recommendedBudgetBaht} บ. · หลุด ${cb.consecutiveMisses} งวด)`
-      : `สถานะพอร์ต: สีเขียว ปกติ — เดินหน้าตามแผน (งบแนะนำ ${cb.recommendedBudgetBaht} บ.)`;
+      ? `สถานะพอร์ต: สีเหลือง เฝ้าระวัง (ลดทุน 50% · งบ ${cb.recommendedBudgetBaht} บ.)`
+      : `สถานะพอร์ต: สีเขียว ปกติ — เดินหน้าตามแผน 100% (งบ ${cb.recommendedBudgetBaht} บ.)`;
   ctx.fillText(statusHeadline, width / 2, cbY + 52);
 
   // 2. กล่องเลขวิน 6 หลัก (Win-6 Core Block)

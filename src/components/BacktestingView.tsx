@@ -367,7 +367,7 @@ export const BacktestingView: React.FC<BacktestingViewProps> = ({
               </h3>
             </div>
             <div className="text-xs font-mono tabular-nums text-amber-300 font-bold">
-              รวมเข้าเป้าหลัก (เด่น 2 ตัว หรือ โต๊ด 20 ชุด): {report.wheeling3DBacktest.primaryCombinedWinRatePercent ?? 0}%
+              รวมเข้าเป้าจริง (2 ตัว 10 หาง หรือ โต๊ด 20 ชุด): {report.wheeling3DBacktest.primaryCombinedWinRatePercent ?? 0}%
             </div>
           </div>
 
@@ -393,7 +393,7 @@ export const BacktestingView: React.FC<BacktestingViewProps> = ({
             </div>
 
             <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-3.5 space-y-1">
-              <div className="text-xs text-slate-400">วิน 6 หลัก 2 ตัว 15 คู่ (ไม่ปักหลัก)</div>
+              <div className="text-xs text-slate-400">วิน 6 หลัก 2 ตัว 15 คู่ (อ้างอิงแยก · ไม่นับรวม)</div>
               <div className="text-2xl font-mono font-extrabold text-sky-300">
                 {report.wheeling3DBacktest.win6Two15WinRatePercent ?? 0}%
               </div>
@@ -403,7 +403,7 @@ export const BacktestingView: React.FC<BacktestingViewProps> = ({
             </div>
 
             <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-3.5 space-y-1">
-              <div className="text-xs text-slate-400">รวมเข้าเป้า 2 ตัวเด่น + โต๊ด 20 ชุด</div>
+              <div className="text-xs text-slate-400">รวมเข้าเป้าจริง (เด่น 2 ตัว 10 หาง + โต๊ด 20 ชุด)</div>
               <div className="text-2xl font-mono font-extrabold text-white">
                 {report.wheeling3DBacktest.primaryCombinedWinRatePercent ?? 0}%
               </div>
@@ -572,8 +572,8 @@ export const BacktestingView: React.FC<BacktestingViewProps> = ({
               </h3>
               <p className="text-xs text-slate-400">
                 {meta.strategyMode === 'win4_3d'
-                  ? 'จำลอง 24 ชุด × 10 บ. + 4 ชุดเน้น × 50 บ. + 4 กันเบิ้ล × 10 บ. = 480 บ./งวด · โหมดระวังลดเหลือ 120 บ.'
-                  : 'รวมผลของการลดพอร์ตเหลือ 1 ชุด (120 บ.) อัตโนมัติในช่วง Near-Miss เพื่อประหยัดทุนช่วงผันผวน'}
+                  ? 'จำลอง 360 บ./งวด (เขียว 100%) · โหมดเหลืองลดทุน 50% (180 บ.) · โหมดแดงงดลงทุน (0 บ.)'
+                  : 'รวมผลของการลดทุน 50% (180 บ.) เมื่อไม่ผ่านเกณฑ์สีเขียว และงดลงทุน (0 บ.) เมื่อหลุดครบ 3/3 งวด'}
               </p>
             </div>
             <div className="text-xs font-mono tabular-nums text-slate-300">
