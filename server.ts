@@ -1366,34 +1366,65 @@ async function dispatchTelegramMessage(params: {
       throw new Error('กรุณาระบุ Telegram Bot Token และ Group Chat ID ให้ครบถ้วนก่อนส่งจริง');
     }
 
+    // Anti-duplicate guard: skip sending identical message text to the same chat within 15 minutes
+    const dedupWindowMs = 15 * 60 * 1000;
+    const nowMs = Date.now();
+    const dedupKey = buildTelegramMessageDedupKey(chatId, messageThreadId, cleanPreviewText);
+    for (const [k, exp] of recentTelegramSendHashes.entries()) {
+      if (exp <= nowMs) recentTelegramSendHashes.delete(k);
+    }
+    const existingInMemExpiry = recentTelegramSendHashes.get(dedupKey);
+    const recentlySentInLogs = telegramLogs.some((item) => {
+      if (item.status !== 'sent') return false;
+      const sentAt = Date.parse(item.timestamp);
+      if (!Number.isFinite(sentAt) || nowMs - sentAt > dedupWindowMs) return false;
+      return item.message.trim() === cleanPreviewText.trim();
+    });
+    if ((existingInMemExpiry && existingInMemExpiry > nowMs) || recentlySentInLogs) {
+      return {
+        mode: 'deduplicated-skipped',
+        deduplicated: true,
+        log: telegramLogs.find((item) => item.status === 'sent' && item.message.trim() === cleanPreviewText.trim()),
+        chunkCount: 0
+      };
+    }
+    // Claim in-memory immediately before calling Telegram API to block concurrent double-sends
+    recentTelegramSendHashes.set(dedupKey, nowMs + dedupWindowMs);
+
     let firstSentMsgId: number | undefined;
     let chatTitle = chatId;
 
-    for (let i = 0; i < chunks.length; i++) {
-      const tgData = await sendSingleTelegramChunk({
-        botToken,
-        chatId,
-        messageThreadId,
-        text: chunks[i],
-        parseMode,
-        disableNotification
-      });
-      if (i === 0) {
-        firstSentMsgId = tgData?.result?.message_id as number | undefined;
-        chatTitle = tgData?.result?.chat?.title || tgData?.result?.chat?.username || chatId;
+    try {
+      for (let i = 0; i < chunks.length; i++) {
+        const tgData = await sendSingleTelegramChunk({
+          botToken,
+          chatId,
+          messageThreadId,
+          text: chunks[i],
+          parseMode,
+          disableNotification
+        });
+        if (i === 0) {
+          firstSentMsgId = tgData?.result?.message_id as number | undefined;
+          chatTitle = tgData?.result?.chat?.title || tgData?.result?.chat?.username || chatId;
+        }
       }
-    }
 
-    if (pinMessage && firstSentMsgId) {
-      await fetch(`https://api.telegram.org/bot${botToken}/pinChatMessage`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          chat_id: chatId,
-          message_id: firstSentMsgId,
-          disable_notification: Boolean(disableNotification)
-        })
-      }).catch(() => {});
+      if (pinMessage && firstSentMsgId) {
+        await fetch(`https://api.telegram.org/bot${botToken}/pinChatMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chat_id: chatId,
+            message_id: firstSentMsgId,
+            disable_notification: Boolean(disableNotification)
+          })
+        }).catch(() => {});
+      }
+    } catch (sendErr) {
+      // Release dedup claim if Telegram API failed so a genuine retry can succeed
+      recentTelegramSendHashes.delete(dedupKey);
+      throw sendErr;
     }
 
     const log: TelegramLogItem = {
@@ -1641,7 +1672,28 @@ let cronInFlightPromise: Promise<{
   sentLotteries?: Lottery4DType[];
 }> | null = null;
 
+const inMemorySendLocks = new Map<string, number>();
+const recentTelegramSendHashes = new Map<string, number>();
+
+function buildTelegramMessageDedupKey(chatId: string, threadId: string | undefined, cleanText: string): string {
+  const hash = crypto
+    .createHash('sha256')
+    .update(`${chatId}|${(threadId || '').trim()}|${cleanText.trim()}`)
+    .digest('hex');
+  return `tg_dedup:${hash}`;
+}
+
 async function acquireDistributedSendLock(lockKey: string, ttlSeconds = 43200): Promise<'acquired' | 'already_locked' | 'unavailable'> {
+  const nowMs = Date.now();
+  for (const [k, exp] of inMemorySendLocks.entries()) {
+    if (exp <= nowMs) inMemorySendLocks.delete(k);
+  }
+  const existingMemExp = inMemorySendLocks.get(lockKey);
+  if (existingMemExp && existingMemExp > nowMs) {
+    return 'already_locked';
+  }
+  inMemorySendLocks.set(lockKey, nowMs + ttlSeconds * 1000);
+
   const kv = getKvConfig();
   if (!kv) return 'unavailable';
   const controller = new AbortController();
@@ -1670,6 +1722,7 @@ async function acquireDistributedSendLock(lockKey: string, ttlSeconds = 43200): 
 }
 
 async function releaseDistributedSendLock(lockKey: string): Promise<void> {
+  inMemorySendLocks.delete(lockKey);
   const kv = getKvConfig();
   if (!kv) return;
   const controller = new AbortController();
