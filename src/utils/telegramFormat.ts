@@ -122,7 +122,6 @@ export function formatTelegramSectionHtml(
 ): string {
   const includeSniper = options.includeSniperSets !== false;
   const includeScaling = options.includeDefensiveScaling !== false;
-  const includeRedPauseAlert = options.includeRedPauseAlert !== false;
   const includeBackups = options.includeBackups !== false;
   const winMode = options.winMode === 'win5_budget' ? 'win5_budget' : 'win6_standard';
 
@@ -171,17 +170,29 @@ export function formatTelegramSectionHtml(
   }
 
   const isRedPause = cb.status === 'red_pause';
-  const redModeSuffix = isRedPause ? ' [โหมดดูสถิติ - งดลงทุนจริง]' : '';
 
-  if (isRedPause && includeRedPauseAlert) {
+  if (isRedPause) {
     lines.push(
-      `🔴 <b>สถานะพอร์ต: งดลงทุนชั่วคราว</b> (สูตรกำลังปรับฐาน · หลุดติดกัน ${cb.consecutiveMisses} งวดใน 3 งวดล่าสุด)`
+      `🔴 <b>สถานะพอร์ต: งดลงทุนชั่วคราว</b> (สูตรกำลังปรับฐาน · หลุดครบ 3/3 งวดล่าสุด)`
     );
-  } else {
     lines.push(
-      `${trafficEmoji} <b>สถานะพอร์ต (เช็ก 3 งวดล่าสุด):</b> <b>${escapeTelegramHtml(trafficText)}</b>`
+      `📈 Backtest ${btWindow} งวด: เด่น 2 ตัว 10 หาง <b>${btFocus2DPct}%</b> | โต๊ด 20 ชุด <b>${btToad20Pct}%</b> | รวมเข้าเป้า <b>${btCombinedPct}%</b>`
     );
+    lines.push('');
+    lines.push(
+      `⛔ <b>งดแสดงแนวทางตัวเลขสำหรับงวดนี้</b> (งบแนะนำ <b>0 บาท</b>)`
+    );
+    lines.push(
+      `ระบบตรวจพบชุดหลักหลุดครบทั้ง 3 งวดล่าสุด จึงแจ้งเตือนอย่างเดียวและซ่อนตัวเลขทั้งหมดไว้ชั่วคราว เพื่อรอจังหวะสูตรปรับฐานรอบใหม่ครับ`
+    );
+    return lines.join('\n');
   }
+
+  const redModeSuffix = '';
+
+  lines.push(
+    `${trafficEmoji} <b>สถานะพอร์ต (เช็ก 3 &amp; 7 งวดล่าสุด):</b> <b>${escapeTelegramHtml(trafficText)}</b>`
+  );
 
   lines.push(
     `📈 Backtest ${btWindow} งวด: เด่น 2 ตัว 10 หาง <b>${btFocus2DPct}%</b> | โต๊ด 20 ชุด <b>${btToad20Pct}%</b> | รวมเข้าเป้า <b>${btCombinedPct}%</b>`

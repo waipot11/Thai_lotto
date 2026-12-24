@@ -3414,8 +3414,8 @@ export function evaluateMultiRegimeBacktest(
   const rolling7Hits: boolean[][] = Array.from({ length: 22 }, () => []);
   const rolling7Quality: number[][] = Array.from({ length: 22 }, () => []);
   const sourceTotalHits = Array(22).fill(0);
-  // Causal rolling buffer of the last 3 primary outcomes (oldest -> newest)
-  const recent3WinsBuffer: boolean[] = [];
+  // Causal rolling buffer of the last 7 primary outcomes (oldest -> newest)
+  const recent7WinsBuffer: boolean[] = [];
 
   const sortStr = (s: string) => s.split('').sort().join('');
 
@@ -3506,24 +3506,25 @@ export function evaluateMultiRegimeBacktest(
     if (hitWin6TwoTopBottom) win6Two15HitCount++;
     if (hitFocus2D || hitWin6Toad20) primaryCombinedHitCount++;
 
-    // Stricter 3-Draw Portfolio Rule BEFORE placing bet on this draw:
-    // Green (100% / 360 บ.): >= 2 wins in last 3 draws AND immediately previous draw did NOT miss
-    // Yellow (50% / 180 บ.): immediately previous draw missed OR < 2 wins in last 3 draws (not 0/3)
-    // Red (0% / 0 บ.): missed all 3 of last 3 draws (0/3)
-    const winsInLast3Before = recent3WinsBuffer.filter(Boolean).length;
-    const prevDrawMissedBefore =
-      recent3WinsBuffer.length > 0 && !recent3WinsBuffer[recent3WinsBuffer.length - 1];
-    let stateAtDraw: CircuitBreakerState = 'normal';
-    let setsPlayedCount = 3; // Normal budget 100% = 360 Baht
-    let stakeBaht = 360;
-    if (recent3WinsBuffer.length >= 3 && winsInLast3Before === 0) {
+    // Empirically-validated Portfolio Rule BEFORE placing bet on this draw:
+    // - Red (0% / 0 บ., alert only, hide numbers): missed all 3 of last 3 draws (0/3)
+    // - Green (100% / 360 บ.): prev draw hit AND exactly 2/3 hits (avoids overextended 3/3 reversion) AND >= 3/7 hits
+    // - Yellow (50% / 180 บ.): all other states (prev miss, <2/3, 3/3 overextended, or weak 7-draw momentum <3/7)
+    const last3Before = recent7WinsBuffer.slice(-3);
+    const winsInLast3Before = last3Before.filter(Boolean).length;
+    const winsInLast7Before = recent7WinsBuffer.filter(Boolean).length;
+    const prevDrawHitBefore = last3Before.length > 0 && last3Before[last3Before.length - 1];
+    let stateAtDraw: CircuitBreakerState = 'yellow_nearmiss';
+    let setsPlayedCount = 2; // 50% reduced budget = 180 Baht
+    let stakeBaht = 180;
+    if (last3Before.length >= 3 && winsInLast3Before === 0) {
       stateAtDraw = 'red_pause';
       setsPlayedCount = 0;
       stakeBaht = 0;
-    } else if (prevDrawMissedBefore || (recent3WinsBuffer.length >= 2 && winsInLast3Before < 2)) {
-      stateAtDraw = 'yellow_nearmiss';
-      setsPlayedCount = 2; // 50% reduced budget = 180 Baht
-      stakeBaht = 180;
+    } else if (prevDrawHitBefore && winsInLast3Before === 2 && winsInLast7Before >= 3) {
+      stateAtDraw = 'normal';
+      setsPlayedCount = 3; // Normal budget 100% = 360 Baht
+      stakeBaht = 360;
     }
 
     const candidateSetsAll = isWin4Mode
@@ -3597,8 +3598,8 @@ export function evaluateMultiRegimeBacktest(
     const dd = peakEquity - cumulativeProfit;
     if (dd > maxDrawdownBaht) maxDrawdownBaht = dd;
 
-    recent3WinsBuffer.push(isWin);
-    if (recent3WinsBuffer.length > 3) recent3WinsBuffer.shift();
+    recent7WinsBuffer.push(isWin);
+    if (recent7WinsBuffer.length > 7) recent7WinsBuffer.shift();
 
     if (isWin) {
       if (tempLossRun > 0) losingRunLengths.push(tempLossRun);
@@ -3769,41 +3770,53 @@ export function evaluateMultiRegimeBacktest(
   const focusPairsPreview = latestPredictionPreview.focus2DAndWin6.focus2DPrimary4.join(' · ');
   const win6Preview = latestPredictionPreview.focus2DAndWin6.win6CoreDigits.join('-');
 
+  const recent7 = latestAuditNewestFirst.slice(0, 7);
   const recent3WinCount = recent3.filter((r) => r.isWin).length;
+  const recent7WinCount = recent7.filter((r) => r.isWin).length;
   const prevDrawMissed = recent3.length > 0 && !recent3[0].isWin;
 
-  let cbStatus: CircuitBreakerState = 'normal';
-  let cbTitle = 'ปกติ — เข้าเป้า ≥2 ใน 3 งวด & งวดล่าสุดไม่หลุด';
-  let cbBadge = 'สถานะสีเขียว · เดินหน้าตามแผน 100% (360 บ.)';
-  let recSets = 3;
-  let recBudget = 360;
-  let defRec = `เดินหน้าชุดเลขเด่น 2 ตัว (${focusPairsPreview}) และวิน 6 หลัก [${win6Preview}] โต๊ด 20 ชุด (งบแนะนำ 360 บ. · 100%)`;
-  let cbReason = `สถิติ 3 งวดล่าสุดเข้าเป้า ${recent3WinCount}/${recent3.length} งวด และงวดล่าสุดไม่หลุด (ตรวจเฉพาะชุดหลัก: เด่น 2 ตัว 10 หาง หรือ โต๊ด 20 ชุด · เฉลี่ยหลุดต่อเนื่องของ${shortLotName} ${naturalLosingStreakAvg} งวด)`;
+  let cbStatus: CircuitBreakerState = 'yellow_nearmiss';
+  let cbTitle = '';
+  let cbBadge = 'สถานะสีเหลือง · ลดทุน 50% (180 บ.)';
+  let recSets = 2;
+  let recBudget = 180;
+  let defRec = `ลดทุน 50% เหลือ 180 บ. เน้นเฉพาะคู่เด่น 2 ตัว [${latestPredictionPreview.focus2DAndWin6.focus2DPrimary4.slice(0, 3).join(' · ')}] เพื่อประคองพอร์ต`;
+  let cbReason = '';
 
-  // Stricter Portfolio Rule:
-  // - Red: missed all 3 of the last 3 draws (0/3) -> 0 Baht pause
-  // - Yellow: immediately previous draw missed OR fewer than 2 hits in last 3 draws -> 50% budget (180 Baht)
-  // - Green: >= 2 hits in last 3 draws AND immediately previous draw did NOT miss -> 100% budget (360 Baht)
+  // Upgraded Portfolio Rule (empirically validated across walk-forward backtests):
+  // - Red: missed all 3 of last 3 draws (0/3) -> 0 Baht pause, alert only (hide all numbers)
+  // - Green: prev draw hit AND exactly 2/3 hits (avoids overextended 3/3 reversion) AND >= 3/7 hits -> 100% budget (360 Baht)
+  // - Yellow: everything else -> 50% budget (180 Baht)
   if (recent3.length >= 3 && recent3WinCount === 0) {
     cbStatus = 'red_pause';
-    cbTitle = 'งดลงทุนชั่วคราว (สูตรกำลังปรับฐาน)';
-    cbBadge = 'สถานะสีแดง · งดลงทุนชั่วคราว (0 บ.)';
+    cbTitle = 'งดลงทุนชั่วคราว (สูตรกำลังปรับฐาน · ซ่อนตัวเลขทั้งหมด)';
+    cbBadge = 'สถานะสีแดง · แจ้งเตือนอย่างเดียว (งดแสดงตัวเลข)';
     recSets = 0;
     recBudget = 0;
-    defRec = `งดลงทุนชั่วคราว (งบ 0 บ.) — ชุดหลักหลุดครบทั้ง 3 งวดล่าสุด (0/3 งวด · ไม่เข้าทั้ง 2 ตัว 10 หางและ 3 ตัวโต๊ด 20 ชุด) รอจังหวะสูตรปรับฐานรอบใหม่`;
-    cbReason = `เช็กสถิติย้อนหลัง 3 งวดล่าสุดจากชุดหลักจริง (เด่น 2 ตัว 10 หาง หรือ โต๊ด 20 ชุด) พบหลุดครบ 3 งวดติด (0/3) ระบบจึงขึ้นเตือนสีแดงอัตโนมัติ`;
-  } else if (prevDrawMissed || (recent3.length >= 2 && recent3WinCount < 2)) {
+    defRec = `งดลงทุนชั่วคราว (งบ 0 บ.) — ชุดหลักหลุดครบทั้ง 3 งวดล่าสุด (0/3 งวด) ระบบซ่อนตัวเลขทั้งหมดไว้ชั่วคราวจนกว่าสูตรจะปรับฐานกลับมา`;
+    cbReason = `เช็กสถิติย้อนหลัง 3 งวดล่าสุดจากชุดหลักจริง (เด่น 2 ตัว 10 หาง หรือ โต๊ด 20 ชุด) พบหลุดครบ 3 งวดติด (0/3) จึงแจ้งเตือนสีแดงโดยไม่แสดงแนวทางตัวเลข`;
+  } else if (!prevDrawMissed && recent3WinCount === 2 && recent7WinCount >= 3) {
+    cbStatus = 'normal';
+    cbTitle = 'เขียวแท้ — เข้า 2/3 งวดล่าสุด, รอบก่อนเข้าเป้า & 7 งวดเข้า ≥3';
+    cbBadge = 'สถานะสีเขียว · เดินหน้าตามแผน 100% (360 บ.)';
+    recSets = 3;
+    recBudget = 360;
+    defRec = `เดินหน้าชุดเลขเด่น 2 ตัว (${focusPairsPreview}) และวิน 6 หลัก [${win6Preview}] โต๊ด 20 ชุด (งบแนะนำ 360 บ. · 100%)`;
+    cbReason = `ผ่านเกณฑ์สีเขียวครบทุกข้อ: รอบล่าสุดเข้าเป้า, สถิติ 3 งวดล่าสุดเข้า ${recent3WinCount}/3 งวด (ไม่ตึงตัวเกินไปแบบ 3/3) และโมเมนตัม 7 งวดล่าสุดเข้า ${recent7WinCount}/${recent7.length} งวด (เฉลี่ยหลุดต่อเนื่องของ${shortLotName} ${naturalLosingStreakAvg} งวด)`;
+  } else {
+    const yellowReasons: string[] = [];
+    if (prevDrawMissed) yellowReasons.push('งวดล่าสุดหลุด');
+    if (recent3WinCount === 1) yellowReasons.push(`3 งวดล่าสุดเข้าแค่ ${recent3WinCount}/3`);
+    if (recent3WinCount === 3) yellowReasons.push('เข้าติดครบ 3/3 งวด (ระวังรอบพักฐาน)');
+    if (recent7WinCount < 3) yellowReasons.push(`7 งวดล่าสุดเข้าแค่ ${recent7WinCount}/${recent7.length} (ต้อง ≥3)`);
+    const reasonSummary = yellowReasons.join(' · ') || 'ยังไม่ผ่านเกณฑ์สีเขียวครบทุกข้อ';
     cbStatus = 'yellow_nearmiss';
-    cbTitle = prevDrawMissed
-      ? `เฝ้าระวัง — งวดล่าสุดหลุด (ลดทุน 50% · เข้า ${recent3WinCount}/${recent3.length} งวด)`
-      : `เฝ้าระวัง — เข้าไม่ถึง 2/3 งวดล่าสุด (ลดทุน 50% · เข้า ${recent3WinCount}/${recent3.length} งวด)`;
+    cbTitle = `เฝ้าระวัง — ลดทุน 50% (${reasonSummary})`;
     cbBadge = 'สถานะสีเหลือง · ลดทุน 50% (180 บ.)';
     recSets = 2;
     recBudget = 180;
-    defRec = `ลดทุน 50% เหลือ 180 บ. เน้นเฉพาะคู่เด่น 2 ตัว [${latestPredictionPreview.focus2DAndWin6.focus2DPrimary4.slice(0, 3).join(' · ')}] เพื่อประคองพอร์ตจนกว่าจะเข้าเป้า ≥2 ใน 3 งวด`;
-    cbReason = prevDrawMissed
-      ? `งวดล่าสุดหลุด (เข้าเป้า ${recent3WinCount}/${recent3.length} งวดใน 3 งวดล่าสุด · ไม่เข้าเกณฑ์สีเขียวที่ต้องเข้า ≥2/3 และงวดล่าสุดไม่หลุด) ระบบจึงปรับลดทุน 50% เหลือ 180 บ.`
-      : `สถิติ 3 งวดล่าสุดเข้าเป้า ${recent3WinCount}/${recent3.length} งวด (ต่ำกว่าเกณฑ์ ≥2 ใน 3 งวด) ระบบจึงปรับลดทุน 50% เหลือ 180 บ.`;
+    defRec = `ลดทุน 50% เหลือ 180 บ. เน้นเฉพาะคู่เด่น 2 ตัว [${latestPredictionPreview.focus2DAndWin6.focus2DPrimary4.slice(0, 3).join(' · ')}] เพื่อประคองพอร์ตจนกว่าจะผ่านเกณฑ์สีเขียวครบทุกข้อ`;
+    cbReason = `ยังไม่ผ่านเกณฑ์สีเขียว (${reasonSummary}) ระบบจึงปรับเป็นสีเหลืองและลดทุน 50% เหลือ 180 บ. เพื่อลดความเสี่ยง`;
   }
 
   const circuitBreaker: CircuitBreakerAnalysis = {
@@ -3821,10 +3834,13 @@ export function evaluateMultiRegimeBacktest(
     recommendedUnitCostBaht: unitCost,
     recommendedBudgetBaht: recBudget,
     defensiveRecommendation: defRec,
-    backupTwoAndThreeToad: {
-      twoDigits: latestPredictionPreview.focus2DAndWin6.focus2DExpandedNumbers.slice(0, 6),
-      threeDigitToad: latestPredictionPreview.focus2DAndWin6.win6Toad20Sets.slice(0, 6)
-    },
+    backupTwoAndThreeToad:
+      cbStatus === 'red_pause'
+        ? { twoDigits: [], threeDigitToad: [] }
+        : {
+            twoDigits: latestPredictionPreview.focus2DAndWin6.focus2DExpandedNumbers.slice(0, 6),
+            threeDigitToad: latestPredictionPreview.focus2DAndWin6.win6Toad20Sets.slice(0, 6)
+          },
     reason: cbReason
   };
 
@@ -4063,7 +4079,9 @@ export function build4DPredictionSummary(
     collisionMatrix: sniperData.collisionMatrix,
     deepAnalysis: sniperData.deepAnalysis,
     narrative:
-      `คัด ${activeTop5Names} จาก 22 แหล่งเด่นสุดใน 7 งวดล่าสุด · เด่น 2 ตัว 10 หาง [${top2Summary}] & วิน 6 หลัก [${win6Summary}] (ออกบ่อย 5 งวด + ค้างนาน 10 งวด) · สถานะพอร์ต: ${cb.statusBadgeText}`,
+      cb.status === 'red_pause'
+        ? `สถานะสีแดง: งดลงทุนชั่วคราวและซ่อนตัวเลขทั้งหมด (หลุดครบ 3/3 งวดล่าสุด) · รอจังหวะสูตรปรับฐานรอบใหม่`
+        : `คัด ${activeTop5Names} จาก 22 แหล่งเด่นสุดใน 7 งวดล่าสุด · เด่น 2 ตัว 10 หาง [${top2Summary}] & วิน 6 หลัก [${win6Summary}] (ออกบ่อย 5 งวด + ค้างนาน 10 งวด) · สถานะพอร์ต: ${cb.statusBadgeText}`,
     generatedAt: new Date().toISOString(),
     latestDrawDateIso: freshness.latestDrawDateIso,
     latestDrawDateStr: freshness.latestDrawDateStr,

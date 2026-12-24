@@ -74,6 +74,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenCardModal
 }) => {
   const cb = prediction.circuitBreaker;
+  const isRedPause = cb.status === 'red_pause';
   const isWin4Mode = prediction.strategyMode === 'win4_3d';
   const focusW6 = prediction.focus2DAndWin6;
   const dynTop5 = prediction.dynamicTop5Sources;
@@ -178,6 +179,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         : focusW6.win6TwoDigit30Perms;
 
   const handleCopyFacebookCaption = async () => {
+    if (isRedPause) {
+      const redCaptionParts = [
+        `🔴 แจ้งเตือน${prediction.lotteryName} งวดวันที่ ${nextDraw.drawDateStr} (${nextDraw.dayOfWeek})`,
+        '━━━━━━━━━━━━━━',
+        '⛔ สถานะพอร์ต: งดลงทุนชั่วคราว (สูตรกำลังปรับฐาน)',
+        'ชุดหลักหลุดครบทั้ง 3 งวดล่าสุด ระบบซ่อนตัวเลขทั้งหมดไว้ชั่วคราว งบแนะนำ 0 บาท',
+        '━━━━━━━━━━━━━━',
+        '📌 รอจังหวะสูตรปรับฐานรอบใหม่ โปรดใช้วิจารณญาณ'
+      ];
+      await handleCopyGroup(redCaptionParts.join('\n'), setCopiedFbCaption);
+      return;
+    }
     const starredLines = starred5Pairs.map((p, idx) =>
       p.straightPair === p.reversePair
         ? `${idx + 1}. ★ ${p.straightPair}`
@@ -185,8 +198,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     );
     const captionParts = [
       `🎯 แนวทาง${prediction.lotteryName} งวดวันที่ ${nextDraw.drawDateStr} (${nextDraw.dayOfWeek})`,
-      ...(cb.status === 'red_pause'
-        ? ['⚠️ สถานะพอร์ต: ช่วงปรับฐานสูตร แนะนำลดทุนหรือชะลอตามแผน']
+      ...(cb.status === 'yellow_nearmiss'
+        ? ['🟡 สถานะพอร์ต: เฝ้าระวัง ลดทุน 50% (180 บ.)']
         : []),
       '━━━━━━━━━━━━━━',
       `🔢 วิน 6 หลัก: ${focusW6.win6CoreDigits.join(' - ')}`,
@@ -512,8 +525,42 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* Centerpiece Grid: Left (Focus 2D + Win-6 Core) | Right (Portfolio Status 3-Draw Guard) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          {/* Left: ชุดเลขเด่น 2 ตัว & แกนวิน 6 หลัก */}
+          {/* Left: ชุดเลขเด่น 2 ตัว & แกนวิน 6 หลัก (ซ่อนทั้งหมดเมื่อติดสถานะสีแดง) */}
           <div className="lg:col-span-7 bg-slate-950/70 border border-slate-800 rounded-2xl p-5 sm:p-6 flex flex-col justify-between space-y-5">
+            {isRedPause ? (
+              <div className="flex-1 flex flex-col items-center justify-center text-center py-10 px-4 space-y-4">
+                <div className="w-16 h-16 rounded-2xl bg-rose-500/20 border border-rose-500/50 flex items-center justify-center">
+                  <Ban className="w-8 h-8 text-rose-400" />
+                </div>
+                <div className="space-y-1.5 max-w-md">
+                  <div className="text-xl font-extrabold text-rose-200">
+                    งดแสดงแนวทางตัวเลขสำหรับงวดนี้
+                  </div>
+                  <p className="text-sm text-rose-100/80 leading-relaxed">
+                    ชุดหลักหลุดครบทั้ง 3 งวดล่าสุด ระบบแจ้งเตือนสถานะสีแดงและซ่อนตัวเลขทั้งหมดไว้ชั่วคราว (งบแนะนำ 0 บาท) เพื่อรอจังหวะสูตรปรับฐานรอบใหม่
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={handleDownloadFacebookCard}
+                    className="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    {downloadedFbCard ? <Check className="w-3.5 h-3.5" /> : <ImageIcon className="w-3.5 h-3.5" />}
+                    <span>{downloadedFbCard ? 'ดาวน์โหลดการ์ดแจ้งเตือนแล้ว!' : 'ดาวน์โหลดการ์ดแจ้งเตือนสีแดง'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyFacebookCaption}
+                    className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-rose-200 flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    {copiedFbCaption ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
+                    <span>{copiedFbCaption ? 'คัดลอกแจ้งเตือนแล้ว!' : 'คัดลอกข้อความแจ้งเตือน'}</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+            <>
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-sm font-semibold text-amber-300">
@@ -657,9 +704,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 )}
               </div>
             </div>
+            </>
+            )}
           </div>
 
-          {/* Right: สถานะพอร์ต (3-Draw Lookback Guard + Recalculate All Stats) + Top 5/22 Summary */}
+          {/* Right: สถานะพอร์ต (3 & 7-Draw Guard + Recalculate All Stats) + Top 5/22 Summary */}
           <div className="lg:col-span-5 flex flex-col justify-between space-y-4">
             <div className={`rounded-2xl border p-5 space-y-3.5 ${cbVisual.box}`}>
               <div className="flex items-start justify-between gap-3">
@@ -667,7 +716,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   {cbVisual.icon}
                   <div className="space-y-1 min-w-0">
                     <div className={`text-xs font-semibold ${cbVisual.label}`}>
-                      สถานะพอร์ต (เขียว: เข้า ≥2/3 &amp; รอบล่าสุดไม่หลุด · เหลือง: ลดทุน 50% · แดง: หลุด 3/3)
+                      สถานะพอร์ต (เขียว: เข้า 2/3, รอบก่อนเข้า &amp; 7 งวด ≥3 · เหลือง: ลดทุน 50% · แดง: ซ่อนเลข)
                     </div>
                     <div className={`text-base font-extrabold ${cbVisual.title}`}>
                       {cb.statusTitle}
@@ -782,7 +831,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <span className="text-slate-200 truncate">{src.sourceName}</span>
                     </div>
                     <div className="flex items-center gap-2.5 font-mono shrink-0">
-                      <span className="text-amber-300 font-bold">{src.candidate4D}</span>
+                      {!isRedPause && (
+                        <span className="text-amber-300 font-bold">{src.candidate4D}</span>
+                      )}
                       <span className="text-emerald-300 text-[11px]">
                         เข้า {src.hitsInLast7 ?? 0}/{dynTop5.evalWindowDraws} งวด
                       </span>
@@ -795,6 +846,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
+      {!isRedPause && (
+      <>
       {/* 2. Primary Strategy Panel: วิน 6 หลัก (20 โต๊ด + 15 คู่ 2 ตัว + โหมดประหยัดทุน + กันเบิ้ล/กันหาม) */}
       <div className="rounded-2xl bg-slate-900/75 border border-slate-800 p-5 sm:p-6 space-y-6">
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-slate-800 pb-4">
@@ -1657,6 +1710,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         )}
       </div>
+      </>
+      )}
 
       {/* Quick Navigation Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -1684,7 +1739,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span>ตรวจ Backtest 200 งวด &amp; สถานะพอร์ต</span>
           </div>
           <p className="text-xs text-slate-400">
-            เทียบ Win Rate ชุดหลักจริง (2 ตัว 10 หาง / โต๊ด 20 ชุด) และกฎสีเขียว ≥2/3 งวด · เหลืองลดทุน 50%
+            เทียบ Win Rate ชุดหลักจริง (2 ตัว 10 หาง / โต๊ด 20 ชุด) · เขียวแท้ ≥3/7 งวด &amp; แดงซ่อนตัวเลข
           </p>
         </button>
 

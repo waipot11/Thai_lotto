@@ -210,7 +210,7 @@ export const BacktestingView: React.FC<BacktestingViewProps> = ({
         </div>
       )}
 
-      {/* สถานะพอร์ต (เช็กสถิติย้อนหลัง 3 งวดล่าสุด · หลุดติดกัน >= 2 งวด -> งดลงทุนชั่วคราว) */}
+      {/* สถานะพอร์ต (เขียว: เข้า 2/3, รอบก่อนเข้า & 7 งวด ≥3 · เหลือง: ลดทุน 50% · แดง: แจ้งเตือนอย่างเดียว ซ่อนตัวเลข) */}
       <div className={`rounded-2xl border p-5 sm:p-6 space-y-4 ${cb.status === 'red_pause' ? 'bg-rose-950/60 border-2 border-rose-500' : cbColorClasses.wrap}`}>
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5">
@@ -223,7 +223,9 @@ export const BacktestingView: React.FC<BacktestingViewProps> = ({
                   {cb.statusBadgeText}
                 </span>
                 <span className="text-xs text-slate-300 tabular-nums">
-                  เช็ก 3 งวดล่าสุด · หลุดติดกัน {cb.consecutiveMisses} งวด
+                  {cb.status === 'red_pause'
+                    ? 'แจ้งเตือนอย่างเดียว · งดแสดงตัวเลขทั้งหมด'
+                    : `เช็ก 3 & 7 งวดล่าสุด · หลุดติดกัน ${cb.consecutiveMisses} งวด`}
                 </span>
                 {cb.recent3DrawResults && cb.recent3DrawResults.length > 0 && (
                   <span className="text-xs font-mono text-slate-300 tabular-nums">

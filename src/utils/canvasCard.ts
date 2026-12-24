@@ -69,6 +69,40 @@ export function renderLotteryCardToCanvas(
       : `สถานะพอร์ต: สีเขียว ปกติ — เดินหน้าตามแผน 100% (งบ ${cb.recommendedBudgetBaht} บ.)`;
   ctx.fillText(statusHeadline, width / 2, cbY + 52);
 
+  if (isRed) {
+    const alertBoxY = 324;
+    ctx.fillStyle = 'rgba(69, 10, 10, 0.82)';
+    ctx.strokeStyle = '#fb7185';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.roundRect(74, alertBoxY, width - 148, 560, 26);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#fda4af';
+    ctx.font = 'bold 46px "Prompt", sans-serif';
+    ctx.fillText('⛔ งดแสดงแนวทางตัวเลขงวดนี้', width / 2, alertBoxY + 185);
+
+    ctx.fillStyle = '#ffe4e6';
+    ctx.font = 'bold 30px "Prompt", sans-serif';
+    ctx.fillText('ระบบตรวจพบชุดหลักหลุดครบ 3/3 งวดล่าสุด', width / 2, alertBoxY + 265);
+
+    ctx.fillStyle = '#fecdd3';
+    ctx.font = '26px "Prompt", sans-serif';
+    ctx.fillText('แจ้งเตือนเพื่อหยุดพักชั่วคราว (งบแนะนำ 0 บาท)', width / 2, alertBoxY + 325);
+    ctx.fillText('และซ่อนตัวเลขทั้งหมดจนกว่าสูตรจะปรับฐานกลับมา', width / 2, alertBoxY + 370);
+
+    const footerY = 968;
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '22px "Prompt", sans-serif';
+    ctx.fillText(watermark, width / 2, footerY);
+
+    ctx.fillStyle = '#64748b';
+    ctx.font = '18px "Prompt", sans-serif';
+    ctx.fillText('คำเตือน: ข้อมูลนี้เป็นการคำนวณความน่าจะเป็นทางสถิติย้อนหลังเท่านั้น โปรดใช้วิจารณญาณ', width / 2, footerY + 36);
+    return;
+  }
+
   // 2. กล่องเลขวิน 6 หลัก (Win-6 Core Block)
   const w6Y = 304;
   ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';

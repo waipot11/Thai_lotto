@@ -46,7 +46,9 @@ export const LotteryCardModal: React.FC<LotteryCardModalProps> = ({
               <ImageIcon className="w-4 h-4" />
             </div>
             <h3 className="text-lg font-bold text-white">
-              การ์ดรูปภาพแชร์ Facebook · วิน 6 หลัก &amp; 5 คู่ติดดาว ({prediction.lotteryName})
+              {prediction.circuitBreaker.status === 'red_pause'
+                ? `การ์ดแจ้งเตือนสีแดง · งดแสดงตัวเลข (${prediction.lotteryName})`
+                : `การ์ดรูปภาพแชร์ Facebook · วิน 6 หลัก & 5 คู่ติดดาว (${prediction.lotteryName})`}
             </h3>
           </div>
           <button
