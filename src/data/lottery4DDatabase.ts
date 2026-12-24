@@ -3819,6 +3819,18 @@ export function evaluateMultiRegimeBacktest(
     cbReason = `ยังไม่ผ่านเกณฑ์สีเขียว (${reasonSummary}) ระบบจึงปรับเป็นสีเหลืองและลดทุน 50% เหลือ 180 บ. เพื่อลดความเสี่ยง`;
   }
 
+  // Safety Lock: NEVER allow Green status when latest real draw data is stale!
+  const freshnessForCb = evaluateDrawsFreshness(validDraws, lotteryType);
+  if (freshnessForCb.isDataStale && cbStatus === 'normal') {
+    cbStatus = 'yellow_nearmiss';
+    cbTitle = `ล็อกสีเขียวชั่วคราว — ข้อมูลค้าง (ขาดผลงวด ${freshnessForCb.expectedCompletedDateStr || 'ล่าสุด'})`;
+    cbBadge = 'สถานะสีเหลือง · ข้อมูลค้าง (รอซิงค์ผลล่าสุด)';
+    recSets = 0;
+    recBudget = 0;
+    defRec = `งดแสดงไฟเขียวชั่วคราว (งบแนะนำ 0 บ.) — ผลรางวัลล่าสุดหยุดอยู่ที่ ${freshnessForCb.latestDrawDateStr || '-'} ขาดผลงวด ${freshnessForCb.expectedCompletedDateStr || '-'} กรุณากดซิงค์ผลล่าสุดก่อนตัดสินใจ`;
+    cbReason = `ระบบล็อกไม่ให้ขึ้นสถานะสีเขียวเมื่อข้อมูลผลรางวัลยังไม่อัปเดตเป็นงวดล่าสุด (ข้อมูลจริงล่าสุด ${freshnessForCb.latestDrawDateStr || '-'} · ขาดผลงวด ${freshnessForCb.expectedCompletedDateStr || '-'})`;
+  }
+
   const circuitBreaker: CircuitBreakerAnalysis = {
     status: cbStatus,
     statusTitle: cbTitle,

@@ -1524,54 +1524,20 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
               </div>
             </div>
 
-            {/* Win-5 Budget vs Win-6 Standard Selector */}
-            <div className="space-y-2">
-              <div className="text-xs font-semibold text-slate-300">
-                เลือกชุดจัดเต็มหรือชุดประหยัดทุน:
+            {/* Pure Win-6 3D Toad Notice */}
+            <div className="rounded-xl bg-emerald-950/30 border border-emerald-500/40 px-4 py-3 text-xs text-emerald-100 space-y-1">
+              <div className="font-bold text-emerald-300">
+                รูปแบบข้อความ: วิน 6 หลัก · 3 ตัวโต๊ด 20 ชุด (เพียวๆ อ่านง่าย)
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                {[
-                  {
-                    id: 'win5_budget' as const,
-                    title: 'โหมดประหยัดทุน: วิน 5 หลัก (16 หาง / โต๊ด 10 ชุด)',
-                    desc: 'ตัดเลขสถิติต่ำสุด 1 ตัวออก เหลือโต๊ด 10 ชุด & 2 ตัวคัดเน้น 16 หาง'
-                  },
-                  {
-                    id: 'win6_standard' as const,
-                    title: 'โหมดมาตรฐาน: วิน 6 หลัก (30 หาง / โต๊ด 20 ชุด)',
-                    desc: 'จัดเต็มเลขวิน 6 หลัก ครบโต๊ด 20 ชุด & 2 ตัว 15 คู่ (30 หาง)'
-                  }
-                ].map((opt) => {
-                  const currentWinMode =
-                    config.telegramWinMode === 'win5_budget' ? 'win5_budget' : 'win6_standard';
-                  const isSelected = currentWinMode === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => handleSaveConfig({ telegramWinMode: opt.id })}
-                      className={`text-left px-3.5 py-2.5 rounded-xl border transition-colors cursor-pointer ${
-                        isSelected
-                          ? opt.id === 'win5_budget'
-                            ? 'bg-amber-500/15 border-amber-400 text-amber-200'
-                            : 'bg-emerald-500/15 border-emerald-400 text-emerald-200'
-                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700'
-                      }`}
-                    >
-                      <div className="font-bold">{opt.title}</div>
-                      <div className="text-[11px] opacity-80 mt-0.5">{opt.desc}</div>
-                    </button>
-                  );
-                })}
-              </div>
+              <p className="text-[11px] text-emerald-100/80">
+                แสดงเฉพาะชื่อหวย วันที่ สถานะพอร์ต เลขวิน 6 หลัก และ 3 ตัวโต๊ด 20 ชุดเรียงเลข 0 ท้าย (ตัด 2 ตัวเด่น 2 ตัววิน เลขดับ และกันเบิ้ลออกทั้งหมด · หากติดสีแดงจะซ่อนตัวเลขทั้งหมด)
+              </p>
             </div>
 
             <div className="flex flex-wrap gap-3 text-xs">
               {[
-                { key: 'includeSniperSets', label: 'ใส่ชุดเน้นติดดาว 5 คู่ & เลขดับ 4 หลัก' },
-                { key: 'includeBackups', label: 'ใส่ชุด 2 ตัววิน · คัดเน้น & ชุดกันเบิ้ล' },
-                { key: 'includeDefensiveScaling', label: 'ใส่สถานะพอร์ต & แผนการเดินเงิน' },
-                { key: 'includeRedPauseAlert', label: 'ส่งป้ายเตือนอัตโนมัติหากสถานะพอร์ตเป็นสีแดง' }
+                { key: 'includeDefensiveScaling', label: 'ใส่สถานะพอร์ต (เขียว / เหลือง / แดง)' },
+                { key: 'includeRedPauseAlert', label: 'แจ้งเตือนอย่างเดียว (ซ่อนเลข) เมื่อติดสีแดง' }
               ].map((opt) => {
                 const rawVal = config[opt.key as keyof TelegramConfig];
                 const checked = opt.key === 'includeRedPauseAlert' ? rawVal !== false : Boolean(rawVal);

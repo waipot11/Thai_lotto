@@ -6,6 +6,7 @@ import { StatisticsView } from './components/StatisticsView';
 import { BacktestingView } from './components/BacktestingView';
 import { TelegramGroupView } from './components/TelegramGroupView';
 import { LotteryCardModal } from './components/LotteryCardModal';
+import { AllLotteriesOverview } from './components/AllLotteriesOverview';
 import {
   LOTTERY_4D_LIST,
   LOTTERY_4D_META_MAP,
@@ -172,6 +173,21 @@ export default function App() {
     setRecalcVersion((v) => v + 1);
   }, [syncAllLotteriesFromServer]);
 
+  const handleSyncAllLatestDraws = useCallback(async () => {
+    await Promise.allSettled(
+      ALL_LOTTERY_KEYS.map((targetType) =>
+        fetch('/api/4d/verify-latest', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ lotteryType: targetType, count: 25 })
+        }).catch(() => {})
+      )
+    );
+    await syncAllLotteriesFromServer();
+    setClockMinuteTick((t) => t + 1);
+    setRecalcVersion((v) => v + 1);
+  }, [syncAllLotteriesFromServer]);
+
   const allPredictions = useMemo<Record<Lottery4DType, AIPrediction4DResult>>(() => {
     return {
       lao:
@@ -284,18 +300,26 @@ export default function App() {
         </div>
 
         {activeTab === 'dashboard' && (
-          <DashboardView
-            prediction={prediction}
-            nextDraw={nextDraw}
-            totalDrawsInDb={currentDraws.length}
-            onDrawsUpdated={handleDrawsUpdated}
-            onRecalculateStats={handleRecalculateAllStats}
-            onNavigateToIngest={() => setActiveTab('ingest')}
-            onNavigateToStatistics={() => setActiveTab('statistics')}
-            onNavigateToBacktest={() => setActiveTab('backtest')}
-            onNavigateToTelegram={() => setActiveTab('telegram')}
-            onOpenCardModal={() => setIsCardModalOpen(true)}
-          />
+          <div className="space-y-6">
+            <AllLotteriesOverview
+              allPredictions={allPredictions}
+              selectedLotteryType={lotteryType}
+              onSelectLottery={setLotteryType}
+              onSyncAllLotteries={handleSyncAllLatestDraws}
+            />
+            <DashboardView
+              prediction={prediction}
+              nextDraw={nextDraw}
+              totalDrawsInDb={currentDraws.length}
+              onDrawsUpdated={handleDrawsUpdated}
+              onRecalculateStats={handleRecalculateAllStats}
+              onNavigateToIngest={() => setActiveTab('ingest')}
+              onNavigateToStatistics={() => setActiveTab('statistics')}
+              onNavigateToBacktest={() => setActiveTab('backtest')}
+              onNavigateToTelegram={() => setActiveTab('telegram')}
+              onOpenCardModal={() => setIsCardModalOpen(true)}
+            />
+          </div>
         )}
 
         {activeTab === 'ingest' && (

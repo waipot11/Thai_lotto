@@ -98,6 +98,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [winPoolMode, setWinPoolMode] = useState<'win6' | 'win5'>('win6');
   const [twoDigitMode, setTwoDigitMode] = useState<'full' | 'budget'>('full');
   const [showSecondary4D, setShowSecondary4D] = useState(false);
+  const [showExtraDetails, setShowExtraDetails] = useState(false);
 
   const [isVerifyingLatest, setIsVerifyingLatest] = useState(false);
   const [isRecalculating, setIsRecalculating] = useState(false);
@@ -191,30 +192,32 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       await handleCopyGroup(redCaptionParts.join('\n'), setCopiedFbCaption);
       return;
     }
-    const starredLines = starred5Pairs.map((p, idx) =>
-      p.straightPair === p.reversePair
-        ? `${idx + 1}. ★ ${p.straightPair}`
-        : `${idx + 1}. ★ ${p.straightPair} - ${p.reversePair}`
-    );
+    const toad20Lines: string[] = [];
+    for (let i = 0; i < focusW6.win6Toad20Sets.length; i += 5) {
+      toad20Lines.push(focusW6.win6Toad20Sets.slice(i, i + 5).join('  '));
+    }
+    const isStaleLocked = prediction.isDataStale && cb.status === 'yellow_nearmiss' && cb.recommendedBudgetBaht === 0;
+    const statusLine = isStaleLocked
+      ? `🟡 สถานะพอร์ต: ล็อกสีเขียวชั่วคราว (ข้อมูลค้าง · รอซิงค์ผลล่าสุด)`
+      : cb.status === 'yellow_nearmiss'
+        ? `🟡 สถานะพอร์ต: เฝ้าระวัง ลดทุน 50% (${cb.recommendedBudgetBaht} บ.)`
+        : `🟢 สถานะพอร์ต: สีเขียว เดินหน้าตามแผน 100% (${cb.recommendedBudgetBaht} บ.)`;
     const captionParts = [
-      `🎯 แนวทาง${prediction.lotteryName} งวดวันที่ ${nextDraw.drawDateStr} (${nextDraw.dayOfWeek})`,
-      ...(cb.status === 'yellow_nearmiss'
-        ? ['🟡 สถานะพอร์ต: เฝ้าระวัง ลดทุน 50% (180 บ.)']
-        : []),
+      `📌 ${prediction.lotteryName} งวดวันที่ ${nextDraw.drawDateStr} (${nextDraw.dayOfWeek})`,
+      statusLine,
       '━━━━━━━━━━━━━━',
-      `🔢 วิน 6 หลัก: ${focusW6.win6CoreDigits.join(' - ')}`,
-      '',
-      '⭐ ชุดเน้นติดดาว 5 คู่ (ไป-กลับ):',
-      ...starredLines,
+      `🎲 วิน 6 หลัก: ${focusW6.win6CoreDigits.join(' - ')}`,
+      `⭐ 3 ตัวโต๊ด 20 ชุด (เรียง 0 ท้าย):`,
+      ...toad20Lines,
       '━━━━━━━━━━━━━━',
-      '📌 วิเคราะห์จากสถิติย้อนหลังเพื่อเป็นแนวทาง โปรดใช้วิจารณญาณ'
+      `📋 คัดลอก 20 ชุด: ${focusW6.win6Toad20Sets.join(',')}`
     ];
     await handleCopyGroup(captionParts.join('\n'), setCopiedFbCaption);
   };
 
   const handleDownloadFacebookCard = () => {
     const canvas = document.createElement('canvas');
-    renderLotteryCardToCanvas(canvas, prediction, 'AI หวยชุด 4 ประเทศ · วิน 6 หลัก & 5 คู่ติดดาว');
+    renderLotteryCardToCanvas(canvas, prediction, 'AI หวยชุด 4 ประเทศ · วิน 6 หลัก 3 ตัวโต๊ด 20 ชุด');
     const link = document.createElement('a');
     link.download = `fb-card-${prediction.lotteryType}-${prediction.drawDateIso}.png`;
     link.href = canvas.toDataURL('image/png');
@@ -563,145 +566,92 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <>
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-sm font-semibold text-amber-300">
+                <div className="flex items-center gap-2 text-sm font-semibold text-emerald-300">
                   <Target className="w-4 h-4 shrink-0" />
-                  <span>ชุดเลขเด่น 2 ตัว (เน้นกลับหน้า-หลัง · ไม่ปักหลัก)</span>
+                  <span>วิน 6 หลัก · 3 ตัวโต๊ด 20 ชุด (เพียวๆ · ตรงกับ Telegram)</span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleCopyGroup(focusW6.focus2DExpandedNumbers.join(','), setCopiedFocus2D)
-                  }
-                  className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-amber-300 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  {copiedFocus2D ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-400" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" />
-                  )}
-                  <span>
-                    {copiedFocus2D
-                      ? 'คัดลอก 2 ตัวเด่นแล้ว'
-                      : `คัดลอก 2 ตัวเด่น (${focusW6.focus2DExpandedNumbers.length} หาง)`}
-                  </span>
-                </button>
+                <span className="text-xs font-mono text-slate-400">
+                  4 ออกบ่อย 5 งวด + 2 ค้างนาน 10 งวด
+                </span>
               </div>
 
-              {/* Top 5 Starred Focus 2D Pairs (ชุดเน้นติดดาว 5 คู่) */}
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 tabular-nums">
-                {starred5Pairs.map((pair, idx) => {
-                  const isPrimary = idx < 2;
-                  const pairText =
-                    pair.straightPair === pair.reversePair
-                      ? pair.straightPair
-                      : `${pair.straightPair} / ${pair.reversePair}`;
-                  const pairConf = Math.min(96, Math.round(74 + pair.top5Votes * 4 + Math.min(6, pair.score * 0.05)));
-                  return (
-                    <div
-                      key={`${pair.straightPair}-${idx}`}
-                      className={`rounded-xl border p-3 text-center space-y-1 ${
-                        isPrimary
-                          ? 'bg-gradient-to-b from-amber-500/20 to-amber-500/5 border-amber-400/60'
-                          : 'bg-slate-900/90 border-slate-700'
-                      }`}
-                    >
-                      <div className="text-[11px] font-medium text-amber-200">
-                        {isPrimary ? `★ เด่นหลัก #${idx + 1}` : `★ ติดดาว #${idx + 1}`}
-                      </div>
-                      <div
-                        className={`font-mono font-extrabold tracking-wide ${
-                          isPrimary ? 'text-xl sm:text-2xl text-amber-300' : 'text-lg sm:text-xl text-white'
-                        }`}
-                      >
-                        {pairText}
-                      </div>
-                      <div className="text-[10px] font-mono text-emerald-300">
-                        มั่นใจ {pairConf}% · ชน {pair.top5Votes}/5
-                      </div>
-                    </div>
-                  );
-                })}
+              {/* 6 Golden Win-6 Digits */}
+              <div className="grid grid-cols-6 gap-2 sm:gap-3 font-mono tabular-nums">
+                {focusW6.win6CoreDigits.map((dg) => (
+                  <div
+                    key={`hero-w6-${dg}`}
+                    className="h-14 sm:h-16 rounded-xl flex items-center justify-center text-2xl sm:text-3xl font-extrabold bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 border border-amber-300 shadow-sm"
+                  >
+                    {dg}
+                  </div>
+                ))}
               </div>
             </div>
 
-            {/* Win-6 Core Strip with Lowest-Stat Digit Highlight & Win-5 Trim Toggle */}
+            {/* Pure 5x4 Grid of 20 3-Digit Toad Sets (zero-last) */}
             <div className="pt-4 border-t border-slate-800 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-emerald-300">
-                  แกนวิน 6 หลัก (4 ออกบ่อยใน 5 งวด + 2 ค้างนานใน 10 งวด · แดง = ตัดเหลือวิน 5 ได้)
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setWinPoolMode((prev) => (prev === 'win6' ? 'win5' : 'win6'))}
-                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                    winPoolMode === 'win5'
-                      ? 'bg-rose-500/20 border-rose-400 text-rose-200'
-                      : 'bg-slate-900 border-rose-500/40 text-rose-300 hover:bg-rose-950/40'
-                  }`}
-                >
-                  {winPoolMode === 'win5'
-                    ? `กำลังใช้วิน 5 หลัก (ตัด ${lowestStatDigit} ออก · กดเพื่อกลับเป็น 6 หลัก)`
-                    : `ตัดเลข ${lowestStatDigit} (สถิติต่ำสุด) → เหลือวิน 5 หลัก (10 โต๊ด)`}
-                </button>
-              </div>
-
-              <div className="grid grid-cols-6 gap-2 sm:gap-3 font-mono tabular-nums">
-                {focusW6.win6CoreDigits.map((dg) => {
-                  const statItem = focusW6.win6DigitStats?.find((s) => s.digit === dg);
-                  const rank =
-                    statItem?.rank ??
-                    focusW6.win6CoreDigitsRanked.indexOf(dg) + 1;
-                  const isLowest = dg === lowestStatDigit;
-                  const isCut = isLowest && winPoolMode === 'win5';
-                  return (
-                    <div key={`w6-${dg}`} className="text-center space-y-1">
-                      <div
-                        className={`h-14 sm:h-16 rounded-xl flex items-center justify-center text-2xl sm:text-3xl font-extrabold border transition-all ${
-                          isCut
-                            ? 'bg-slate-950/50 text-rose-400/50 border-rose-500/40 border-dashed line-through'
-                            : isLowest
-                              ? 'bg-rose-950/35 text-rose-300 border-rose-400/70 border-dashed'
-                              : rank <= 3
-                                ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 border-amber-300'
-                                : 'bg-slate-900 text-amber-300 border-amber-500/40'
-                        }`}
-                      >
-                        {dg}
-                      </div>
-                      <div
-                        className={`text-[10px] font-sans ${
-                          isLowest ? 'text-rose-300 font-semibold' : 'text-slate-400'
-                        }`}
-                      >
-                        {isCut
-                          ? 'ตัดออก (วิน 5)'
-                          : isLowest
-                            ? `ต่ำสุด #6`
-                            : rank <= 3
-                              ? `เด่น #${rank}`
-                              : `อันดับ #${rank}`}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-slate-400 font-mono tabular-nums">
-                <span>
-                  4D/3D อ้างอิงสำรอง:{' '}
-                  <strong className="text-slate-200">
-                    {isWin4Mode
-                      ? `${prediction.win4Breakdown.coreDigits4.join('-')} (${prediction.win4Breakdown.megaThreeStraight})`
-                      : prediction.superNumber4D}
-                  </strong>
+                <span className="font-semibold text-amber-300">
+                  3 ตัวโต๊ด 20 ชุด (เรียงเลข 0 ไว้ตำแหน่งสุดท้ายเสมอ)
                 </span>
                 {w3Bt && (
-                  <span className="font-mono text-slate-300">
-                    Backtest {w3Bt.totalEvaluated} งวด (ชุดหลักจริง): โต๊ด 20 ชุด{' '}
-                    <strong className="text-emerald-300">{w3Bt.win6Toad20WinRatePercent ?? 0}%</strong> · รวมเข้าเป้า{' '}
-                    <strong className="text-amber-300">{w3Bt.primaryCombinedWinRatePercent ?? 0}%</strong>
+                  <span className="font-mono text-slate-300 tabular-nums">
+                    สถิติ {w3Bt.totalEvaluated} งวด:{' '}
+                    <strong className="text-emerald-300">{w3Bt.win6Toad20WinRatePercent ?? 0}%</strong>
                   </span>
                 )}
+              </div>
+
+              <div className="grid grid-cols-5 gap-2 font-mono tabular-nums">
+                {focusW6.win6Toad20Sets.map((set3, idx) => (
+                  <div
+                    key={`hero-toad-${set3}`}
+                    className={`py-2.5 px-1 rounded-lg border text-center text-base sm:text-lg font-extrabold tracking-wider ${
+                      idx < 5
+                        ? 'bg-amber-500/15 border-amber-400/60 text-amber-200'
+                        : 'bg-slate-900 border-slate-700/80 text-white'
+                    }`}
+                  >
+                    {set3}
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleCopyGroup(focusW6.win6Toad20Sets.join(','), setCopiedWin6Toad20)
+                  }
+                  className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  {copiedWin6Toad20 ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>
+                    {copiedWin6Toad20 ? 'คัดลอก 20 ชุดแล้ว!' : 'คัดลอกโต๊ด 20 ชุด'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleDownloadFacebookCard}
+                  className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  {downloadedFbCard ? <Check className="w-3.5 h-3.5" /> : <ImageIcon className="w-3.5 h-3.5" />}
+                  <span>
+                    {downloadedFbCard ? 'ดาวน์โหลดการ์ดแล้ว!' : 'ดาวน์โหลดการ์ดรูปภาพ'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleCopyFacebookCaption}
+                  className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-200 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  {copiedFbCaption ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Share2 className="w-3.5 h-3.5" />}
+                  <span>
+                    {copiedFbCaption ? 'คัดลอกข้อความแล้ว!' : 'คัดลอกข้อความแชร์'}
+                  </span>
+                </button>
               </div>
             </div>
             </>
@@ -847,7 +797,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       {!isRedPause && (
-      <>
+      <div className="space-y-6">
+        <button
+          type="button"
+          onClick={() => setShowExtraDetails((prev) => !prev)}
+          className="w-full rounded-xl bg-slate-900/75 hover:bg-slate-900 border border-slate-800 px-4 py-3 text-xs sm:text-sm font-semibold text-slate-300 hover:text-white flex items-center justify-between transition-colors cursor-pointer"
+        >
+          <span>
+            {showExtraDetails
+              ? 'ซ่อนข้อมูลวิเคราะห์เพิ่มเติม (2 ตัวเด่น / เลขดับ / 22 แหล่ง / 4D)'
+              : 'ดูข้อมูลวิเคราะห์เพิ่มเติม (2 ตัวเด่น / เลขดับ 4 หลัก / 22 แหล่ง / 4D)'}
+          </span>
+          <span className="text-amber-300 font-mono text-xs">
+            {showExtraDetails ? '▲ ซ่อน' : '▼ กางดู'}
+          </span>
+        </button>
+
+        {showExtraDetails && (
+        <>
       {/* 2. Primary Strategy Panel: วิน 6 หลัก (20 โต๊ด + 15 คู่ 2 ตัว + โหมดประหยัดทุน + กันเบิ้ล/กันหาม) */}
       <div className="rounded-2xl bg-slate-900/75 border border-slate-800 p-5 sm:p-6 space-y-6">
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-slate-800 pb-4">
@@ -1710,7 +1677,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         )}
       </div>
-      </>
+        </>
+        )}
+      </div>
       )}
 
       {/* Quick Navigation Strip */}
