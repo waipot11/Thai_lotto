@@ -7,6 +7,9 @@ import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
 import {
   DEFAULT_DAYS_BEFORE_BY_LOTTERY,
+  DEFAULT_MINUTES_BEFORE_BY_LOTTERY,
+  DEFAULT_NOTIFY_TIME_BY_LOTTERY,
+  DEFAULT_SCHEDULE_TYPE_BY_LOTTERY,
   LOTTERY_4D_LIST,
   LOTTERY_4D_META_MAP,
   build4DPredictionSummary,
@@ -76,9 +79,9 @@ let telegramConfig: TelegramConfig = {
   isTelegramEnabled: true,
   scheduleMode: 'per_lottery_offset',
   minutesBeforeDraw: 60,
-  minutesBeforeDrawByLottery: {},
-  notifyTimeByLottery: {},
-  scheduleTypeByLottery: {},
+  minutesBeforeDrawByLottery: { ...DEFAULT_MINUTES_BEFORE_BY_LOTTERY },
+  notifyTimeByLottery: { ...DEFAULT_NOTIFY_TIME_BY_LOTTERY },
+  scheduleTypeByLottery: { ...DEFAULT_SCHEDULE_TYPE_BY_LOTTERY },
   daysBeforeDraw: 0,
   daysBeforeDrawByLottery: { ...DEFAULT_DAYS_BEFORE_BY_LOTTERY },
   notifyTime: '15:00',
@@ -164,12 +167,15 @@ function applyParsedStore(parsed: any) {
         ...(parsed.telegramConfig.daysBeforeDrawByLottery || {})
       },
       minutesBeforeDrawByLottery: {
+        ...DEFAULT_MINUTES_BEFORE_BY_LOTTERY,
         ...(parsed.telegramConfig.minutesBeforeDrawByLottery || {})
       },
       notifyTimeByLottery: {
+        ...DEFAULT_NOTIFY_TIME_BY_LOTTERY,
         ...(parsed.telegramConfig.notifyTimeByLottery || {})
       },
       scheduleTypeByLottery: {
+        ...DEFAULT_SCHEDULE_TYPE_BY_LOTTERY,
         ...(parsed.telegramConfig.scheduleTypeByLottery || {})
       }
     };

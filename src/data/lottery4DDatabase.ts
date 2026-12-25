@@ -458,7 +458,7 @@ export const LOTTERY_4D_META_MAP: Record<Lottery4DType, Lottery4DMeta> = {
     drawTimeMinutes: 3 * 60,
     autoFetchTimeLabel: '03:15 น.',
     autoFetchTimeMinutes: 3 * 60 + 15,
-    defaultDaysBeforeDraw: 0,
+    defaultDaysBeforeDraw: 1,
     strictParsingRule: 'ใช้หลักสิบ-หลักหน่วย + ทศนิยม 2 ตำแหน่ง ของดัชนี Dow Jones (^DJI) ปิดตลาด',
     searchQueryHint: 'ผลหวยหุ้นดาวโจนส์ Dow Jones ล่าสุด',
     accentColor: 'emerald'
@@ -492,6 +492,34 @@ export const LOTTERY_4D_LIST: Lottery4DMeta[] = [
 export const DEFAULT_DAYS_BEFORE_BY_LOTTERY: Record<Lottery4DType, number> = Object.fromEntries(
   LOTTERY_4D_LIST.map((m) => [m.id, m.defaultDaysBeforeDraw])
 ) as Record<Lottery4DType, number>;
+
+export const DEFAULT_SCHEDULE_TYPE_BY_LOTTERY: Partial<Record<Lottery4DType, 'offset' | 'custom_time'>> = {
+  stock_egypt: 'custom_time',
+  stock_uk: 'custom_time',
+  stock_germany: 'custom_time',
+  stock_dowjones: 'custom_time'
+};
+
+export const DEFAULT_NOTIFY_TIME_BY_LOTTERY: Partial<Record<Lottery4DType, string>> = {
+  stock_egypt: '18:30',
+  stock_uk: '18:30',
+  stock_germany: '18:30',
+  stock_dowjones: '18:30'
+};
+
+export const DEFAULT_MINUTES_BEFORE_BY_LOTTERY: Partial<Record<Lottery4DType, number>> = {
+  stock_nikkei_am: 60,
+  stock_china_am: 60,
+  stock_hsi_am: 60,
+  stock_taiwan: 60,
+  stock_nikkei_pm: 60,
+  stock_korea: 60,
+  stock_china_pm: 60,
+  stock_hsi_pm: 60,
+  stock_singapore: 60,
+  stock_thai_pm: 60,
+  stock_india: 60
+};
 
 export function getEffectiveDaysBeforeDraw(
   lotteryType: Lottery4DType,

@@ -10,6 +10,9 @@ import {
 } from '../types/lottery';
 import {
   DEFAULT_DAYS_BEFORE_BY_LOTTERY,
+  DEFAULT_MINUTES_BEFORE_BY_LOTTERY,
+  DEFAULT_NOTIFY_TIME_BY_LOTTERY,
+  DEFAULT_SCHEDULE_TYPE_BY_LOTTERY,
   LOTTERY_4D_LIST,
   LOTTERY_4D_META_MAP,
   getEffectiveDaysBeforeDraw
@@ -211,9 +214,9 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
     isTelegramEnabled: true,
     scheduleMode: 'per_lottery_offset',
     minutesBeforeDraw: 60,
-    minutesBeforeDrawByLottery: {},
-    notifyTimeByLottery: {},
-    scheduleTypeByLottery: {},
+    minutesBeforeDrawByLottery: { ...DEFAULT_MINUTES_BEFORE_BY_LOTTERY },
+    notifyTimeByLottery: { ...DEFAULT_NOTIFY_TIME_BY_LOTTERY },
+    scheduleTypeByLottery: { ...DEFAULT_SCHEDULE_TYPE_BY_LOTTERY },
     daysBeforeDraw: 0,
     daysBeforeDrawByLottery: { ...DEFAULT_DAYS_BEFORE_BY_LOTTERY },
     notifyTime: '15:00',
@@ -378,14 +381,17 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
               ...(localBackup.config.daysBeforeDrawByLottery || {})
             },
             minutesBeforeDrawByLottery: {
+              ...DEFAULT_MINUTES_BEFORE_BY_LOTTERY,
               ...(serverCfg?.minutesBeforeDrawByLottery || {}),
               ...(localBackup.config.minutesBeforeDrawByLottery || {})
             },
             notifyTimeByLottery: {
+              ...DEFAULT_NOTIFY_TIME_BY_LOTTERY,
               ...(serverCfg?.notifyTimeByLottery || {}),
               ...(localBackup.config.notifyTimeByLottery || {})
             },
             scheduleTypeByLottery: {
+              ...DEFAULT_SCHEDULE_TYPE_BY_LOTTERY,
               ...(serverCfg?.scheduleTypeByLottery || {}),
               ...(localBackup.config.scheduleTypeByLottery || {})
             }
@@ -415,12 +421,15 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
               ...(serverCfg.daysBeforeDrawByLottery || {})
             },
             minutesBeforeDrawByLottery: {
+              ...DEFAULT_MINUTES_BEFORE_BY_LOTTERY,
               ...(serverCfg.minutesBeforeDrawByLottery || {})
             },
             notifyTimeByLottery: {
+              ...DEFAULT_NOTIFY_TIME_BY_LOTTERY,
               ...(serverCfg.notifyTimeByLottery || {})
             },
             scheduleTypeByLottery: {
+              ...DEFAULT_SCHEDULE_TYPE_BY_LOTTERY,
               ...(serverCfg.scheduleTypeByLottery || {})
             }
           };
