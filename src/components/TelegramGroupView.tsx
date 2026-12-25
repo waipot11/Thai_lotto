@@ -228,7 +228,7 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
     includeBackups: true,
     telegramWinMode: 'win6_standard',
     budgetSetsCount: 3,
-    lotteryTypes: ['lao', 'malay', 'vietnam', 'thai', 'baac', 'gsb']
+    lotteryTypes: LOTTERY_4D_LIST.map((m) => m.id)
   });
 
   const [useSimulatedMode, setUseSimulatedMode] = useState(true);
@@ -292,7 +292,7 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
   };
 
   // Generate Telegram-friendly VIP 4D & Win-4 lottery alert message (supports ลาวพัฒนา, มาเลย์, ฮานอย, ไทย, ธ.ก.ส., ออมสิน)
-  const validLotIds = new Set<Lottery4DType>(['lao', 'malay', 'vietnam', 'thai', 'baac', 'gsb']);
+  const validLotIds = new Set<Lottery4DType>(LOTTERY_4D_LIST.map((m) => m.id));
   const activeLotteryTypes: Lottery4DType[] =
     config.lotteryTypes && config.lotteryTypes.filter((t) => validLotIds.has(t)).length > 0
       ? config.lotteryTypes.filter((t) => validLotIds.has(t))
@@ -1524,13 +1524,13 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
               </div>
             </div>
 
-            {/* Pure Win-6 3D Toad Notice */}
+            {/* Pure Win-7 3D Toad Notice */}
             <div className="rounded-xl bg-emerald-950/30 border border-emerald-500/40 px-4 py-3 text-xs text-emerald-100 space-y-1">
               <div className="font-bold text-emerald-300">
-                รูปแบบข้อความ: วิน 6 หลัก · 3 ตัวโต๊ด 20 ชุด (เพียวๆ อ่านง่าย)
+                รูปแบบข้อความ: วิน 7 หลัก · 3 ตัวโต๊ด 35 ชุด (เพียวๆ อ่านง่าย)
               </div>
               <p className="text-[11px] text-emerald-100/80">
-                แสดงเฉพาะชื่อหวย วันที่ สถานะพอร์ต เลขวิน 6 หลัก และ 3 ตัวโต๊ด 20 ชุดเรียงเลข 0 ท้าย (ตัด 2 ตัวเด่น 2 ตัววิน เลขดับ และกันเบิ้ลออกทั้งหมด · หากติดสีแดงจะซ่อนตัวเลขทั้งหมด)
+                แสดงเฉพาะชื่อหวย วันที่ สถานะพอร์ต เลขวิน 7 หลัก และ 3 ตัวโต๊ด 35 ชุดเรียงเลข 0 ท้าย (ครบทั้งหวยหลัก 6 และหวยหุ้น 15 · หากติดสีแดงจะซ่อนตัวเลขทั้งหมด)
               </p>
             </div>
 

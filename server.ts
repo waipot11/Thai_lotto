@@ -62,15 +62,8 @@ const ai = new GoogleGenAI({
 });
 
 function parseSafeLotteryType(raw?: unknown): Lottery4DType {
-  if (
-    raw === 'lao' ||
-    raw === 'malay' ||
-    raw === 'vietnam' ||
-    raw === 'thai' ||
-    raw === 'baac' ||
-    raw === 'gsb'
-  ) {
-    return raw;
+  if (typeof raw === 'string' && raw in LOTTERY_4D_META_MAP) {
+    return raw as Lottery4DType;
   }
   return 'lao';
 }
@@ -100,7 +93,7 @@ let telegramConfig: TelegramConfig = {
   includeBackups: true,
   telegramWinMode: 'win6_standard',
   budgetSetsCount: 3,
-  lotteryTypes: ['lao', 'malay', 'vietnam', 'thai', 'baac', 'gsb'],
+  lotteryTypes: LOTTERY_4D_LIST.map((m) => m.id),
   lastNotifiedDraw: '',
   lastNotifiedByLottery: {},
   lastAutoFetchedByLottery: {},
@@ -155,7 +148,8 @@ function getKvConfig(): { url: string; token: string } | null {
 function applyParsedStore(parsed: any) {
   if (!parsed || typeof parsed !== 'object') return;
   if (parsed.drawsStore && typeof parsed.drawsStore === 'object') {
-    for (const t of ['lao', 'malay', 'vietnam', 'thai', 'baac', 'gsb'] as Lottery4DType[]) {
+    for (const meta of LOTTERY_4D_LIST) {
+      const t = meta.id;
       if (Array.isArray(parsed.drawsStore[t]) && parsed.drawsStore[t].length > 0) {
         drawsStore[t] = parsed.drawsStore[t].filter((d: any) => /^\d{4}$/.test(d?.number4D));
       }
@@ -908,24 +902,24 @@ async function verifyLatestDrawForLottery(lotteryType: Lottery4DType, backfillCo
     const bestOverlap = Math.max(...focusSets.map((f) => digitOverlap(f, actual3D)), 0);
 
     let hitStatus: PostDrawScorecard['hitStatus'] = 'miss';
-    let hitMessage = `งวดนี้ยังไม่เข้าชุด 2 ตัวเด่น & วิน 6 หลัก [${win6Label}] (ระบบบันทึกผล ${actual4D} และอัปเดต Dynamic Top 5 แล้ว)`;
+    let hitMessage = `งวดนี้ยังไม่เข้าชุด 2 ตัวเด่น & วิน 7 หลัก [${win6Label}] (ระบบบันทึกผล ${actual4D} และอัปเดต Dynamic Top 5 แล้ว)`;
 
     if (inFocus) {
       hitStatus = 'exact_focus';
-      hitMessage = `เข้าเป้าเต็ม! 3 ตัวท้าย ${actual3D} ตรงกับชุดเน้น & วิน 6 หลัก [${win6Label}]`;
+      hitMessage = `เข้าเป้าเต็ม! 3 ตัวท้าย ${actual3D} ตรงกับชุดเน้น & วิน 7 หลัก [${win6Label}]`;
     } else if (hitWin6Toad20 && hitFocus2D) {
       hitStatus = 'exact_focus';
-      hitMessage = `เข้าเป้าคู่! 3 ตัวโต๊ด ${actual3D} ในวิน 6 หลัก [${win6Label}] + ชุดเลขเด่น 2 ตัว ${actual2D}`;
+      hitMessage = `เข้าเป้าคู่! 3 ตัวโต๊ด ${actual3D} ในวิน 7 หลัก [${win6Label}] + ชุดเลขเด่น 2 ตัว ${actual2D}`;
     } else if (hitWin6Toad20 || in24 || inHedge) {
       hitStatus = 'hit_24';
       hitMessage = hitWin6Toad20
-        ? `เข้าวิน 6 หลัก 3 ตัวโต๊ด! ท้าย ${actual3D} อยู่ในโต๊ด 20 ชุด [${win6Label}]`
+        ? `เข้าวิน 7 หลัก 3 ตัวโต๊ด! ท้าย ${actual3D} อยู่ในโต๊ด 35 ชุด [${win6Label}]`
         : `เข้าวิน 24 ชุด/กันเบิ้ล! ท้าย ${actual3D} ตรงกรอบแกนวิน [${priorPred.win4Breakdown.coreDigits4.join('-')}]`;
     } else if (hitFocus2D || hitWin6Two30 || in2D) {
       hitStatus = 'hit_2d';
       hitMessage = hitFocus2D
         ? `เข้าชุดเลขเด่น 2 ตัว! ท้าย ${actual2D} ตรงกับชุดเด่น (${focusPrimaryLabels.join(' · ')})`
-        : `เข้าวิน 6 หลัก 2 ตัวท้าย ${actual2D} (15 คู่ไม่ปักหลัก)`;
+        : `เข้าวิน 7 หลัก 2 ตัวท้าย ${actual2D}`;
     } else if (bestOverlap >= 2) {
       hitStatus = 'near_miss';
       hitMessage = `เฉียดเข้าใกล้ (Near-Miss): ติดตัวเลข 2 ใน 3 หลักของ ${actual3D}`;
@@ -935,7 +929,7 @@ async function verifyLatestDrawForLottery(lotteryType: Lottery4DType, backfillCo
       drawDate: latest.drawDate,
       actual4D,
       actual3D,
-      predictedHeadline: `เด่น 2 ตัว [${focusPrimaryLabels.slice(0, 2).join(' · ')}] · วิน 6 [${win6Label}]`,
+      predictedHeadline: `เด่น 2 ตัว [${focusPrimaryLabels.slice(0, 2).join(' · ')}] · วิน 7 [${win6Label}]`,
       predictedSets: focusPrimaryLabels,
       hitStatus,
       hitMessage,
@@ -953,24 +947,24 @@ async function verifyLatestDrawForLottery(lotteryType: Lottery4DType, backfillCo
     const bestOverlap = Math.max(...sniperNums.map((s) => digitOverlap(s, actual4D)), 0);
 
     let hitStatus: PostDrawScorecard['hitStatus'] = 'miss';
-    let hitMessage = `งวดนี้ยังไม่เข้าชุด 2 ตัวเด่น & วิน 6 หลัก [${win6Label}] (ระบบบันทึกผล ${actual4D} และอัปเดต Dynamic Top 5 แล้ว)`;
+    let hitMessage = `งวดนี้ยังไม่เข้าชุด 2 ตัวเด่น & วิน 7 หลัก [${win6Label}] (ระบบบันทึกผล ${actual4D} และอัปเดต Dynamic Top 5 แล้ว)`;
 
     if (exact4D) {
       hitStatus = 'hit_4d';
       hitMessage = `เข้า 4 ตัวตรง! ผลจริง ${actual4D} ตรงกับชุด 4D อ้างอิง`;
     } else if (hitWin6Toad20 && hitFocus2D) {
       hitStatus = 'exact_focus';
-      hitMessage = `เข้าเป้าคู่! วิน 6 หลัก 3 ตัวโต๊ด (${actual3D}) + ชุดเลขเด่น 2 ตัว (${actual2D})`;
+      hitMessage = `เข้าเป้าคู่! วิน 7 หลัก 3 ตัวโต๊ด (${actual3D}) + ชุดเลขเด่น 2 ตัว (${actual2D})`;
     } else if (hitWin6Toad20 || toad4D || hit3Back) {
       hitStatus = 'exact_focus';
       hitMessage = hitWin6Toad20
-        ? `เข้าวิน 6 หลัก 3 ตัวโต๊ด 20 ชุด! ท้าย ${actual3D} จากแกน [${win6Label}]`
+        ? `เข้าวิน 7 หลัก 3 ตัวโต๊ด 35 ชุด! ท้าย ${actual3D} จากแกน [${win6Label}]`
         : `เข้า 3/4 ตัวท้าย ${actual3D} (${actual4D})`;
     } else if (hitFocus2D || hitWin6Two30 || hit2Back) {
       hitStatus = 'hit_2d';
       hitMessage = hitFocus2D
         ? `เข้าชุดเลขเด่น 2 ตัว! ท้าย ${actual2D} ตรงกับชุดเด่น (${focusPrimaryLabels.join(' · ')})`
-        : `เข้าวิน 6 หลัก 2 ตัวท้าย ${actual2D} (15 คู่ไม่ปักหลัก)`;
+        : `เข้าวิน 7 หลัก 2 ตัวท้าย ${actual2D}`;
     } else if (bestOverlap >= 3) {
       hitStatus = 'near_miss';
       hitMessage = `เฉียดเข้าใกล้ (Near-Miss 3/4 หลัก): ติดตัวเลขหลักของ ${actual4D} ถึง 3 ตัว`;

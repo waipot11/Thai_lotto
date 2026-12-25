@@ -5,7 +5,8 @@ import {
   CheckCircle2,
   Clock,
   RefreshCw,
-  ShieldAlert
+  ShieldAlert,
+  TrendingUp
 } from 'lucide-react';
 import { LOTTERY_4D_LIST } from '../data/lottery4DDatabase';
 import { AIPrediction4DResult, Lottery4DType } from '../types/lottery';
@@ -17,6 +18,8 @@ interface AllLotteriesOverviewProps {
   onSyncAllLotteries?: () => Promise<void>;
 }
 
+type OverviewFilter = 'all' | 'lottery' | 'stock';
+
 export const AllLotteriesOverview: React.FC<AllLotteriesOverviewProps> = ({
   allPredictions,
   selectedLotteryType,
@@ -25,6 +28,16 @@ export const AllLotteriesOverview: React.FC<AllLotteriesOverviewProps> = ({
 }) => {
   const [isSyncingAll, setIsSyncingAll] = useState(false);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const [filter, setFilter] = useState<OverviewFilter>('all');
+
+  const mainCount = LOTTERY_4D_LIST.filter((m) => m.category !== 'stock').length;
+  const stockCount = LOTTERY_4D_LIST.filter((m) => m.category === 'stock').length;
+
+  const visibleList = LOTTERY_4D_LIST.filter((item) => {
+    if (filter === 'lottery') return item.category !== 'stock';
+    if (filter === 'stock') return item.category === 'stock';
+    return true;
+  });
 
   const counts = LOTTERY_4D_LIST.reduce(
     (acc, item) => {
@@ -45,7 +58,7 @@ export const AllLotteriesOverview: React.FC<AllLotteriesOverviewProps> = ({
     setSyncMessage(null);
     try {
       await onSyncAllLotteries();
-      setSyncMessage('ซิงค์ผลรางวัลล่าสุดทั้ง 6 หวยและคำนวณสถานะใหม่แล้ว');
+      setSyncMessage(`ซิงค์ผลรางวัลล่าสุดทั้ง ${LOTTERY_4D_LIST.length} รายการและคำนวณสถานะใหม่แล้ว`);
       setTimeout(() => setSyncMessage(null), 5000);
     } catch {
       setSyncMessage('ซิงค์ผลล่าสุดไม่สำเร็จบางรายการ กรุณาลองใหม่อีกครั้ง');
@@ -56,11 +69,11 @@ export const AllLotteriesOverview: React.FC<AllLotteriesOverviewProps> = ({
 
   return (
     <div className="rounded-2xl bg-slate-900/80 border border-slate-800 p-4 sm:p-5 space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base sm:text-lg font-bold text-white">
-              สรุปสถานะรวมครบ 6 หวย (วิน 6 หลัก · 3 ตัวโต๊ด 20 ชุด)
+              สรุปสถานะรวมครบ {LOTTERY_4D_LIST.length} หวย (วิน 7 หลัก · 3 ตัวโต๊ด 35 ชุด)
             </h2>
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">
@@ -80,7 +93,7 @@ export const AllLotteriesOverview: React.FC<AllLotteriesOverviewProps> = ({
                 <span aria-hidden="true" className="text-slate-700">·</span>
                 <span className="text-amber-400 font-medium inline-flex items-center gap-1">
                   <Clock className="w-3.5 h-3.5" />
-                  ข้อมูลค้าง {counts.stale} หวย (ล็อกไม่ให้ขึ้นเขียว)
+                  ข้อมูลค้าง {counts.stale} รายการ (ล็อกไม่ให้ขึ้นเขียว)
                 </span>
               </>
             )}
@@ -88,6 +101,37 @@ export const AllLotteriesOverview: React.FC<AllLotteriesOverviewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs">
+            <button
+              type="button"
+              onClick={() => setFilter('all')}
+              className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer transition-colors ${
+                filter === 'all' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              ทั้งหมด ({LOTTERY_4D_LIST.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilter('lottery')}
+              className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer transition-colors ${
+                filter === 'lottery' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              หวยหลัก ({mainCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilter('stock')}
+              className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer transition-colors inline-flex items-center gap-1 ${
+                filter === 'stock' ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <TrendingUp className="w-3 h-3" />
+              หวยหุ้น ({stockCount})
+            </button>
+          </div>
+
           {syncMessage && (
             <span className="text-xs text-emerald-300 font-medium">{syncMessage}</span>
           )}
@@ -99,21 +143,22 @@ export const AllLotteriesOverview: React.FC<AllLotteriesOverviewProps> = ({
               className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isSyncingAll ? 'animate-spin' : ''}`} />
-              <span>{isSyncingAll ? 'กำลังซิงค์ทั้ง 6 หวย...' : 'ซิงค์ผลล่าสุดทั้ง 6 หวย'}</span>
+              <span>{isSyncingAll ? `กำลังซิงค์ทั้ง ${LOTTERY_4D_LIST.length} หวย...` : `ซิงค์ผลล่าสุดทั้ง ${LOTTERY_4D_LIST.length} หวย`}</span>
             </button>
           )}
         </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 tabular-nums">
-        {LOTTERY_4D_LIST.map((item) => {
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-7 gap-2.5 tabular-nums">
+        {visibleList.map((item) => {
           const pred = allPredictions[item.id];
           const cb = pred.circuitBreaker;
           const isSelected = selectedLotteryType === item.id;
           const isRed = cb.status === 'red_pause';
           const isGreen = cb.status === 'normal';
           const isStaleLocked = pred.isDataStale && cb.status === 'yellow_nearmiss' && cb.recommendedBudgetBaht === 0;
-          const toadPct = pred.wheeling3DBacktest?.win6Toad20WinRatePercent ?? 0;
+          const toadPct = pred.wheeling3DBacktest?.win7Toad35WinRatePercent ?? pred.wheeling3DBacktest?.win6Toad20WinRatePercent ?? 0;
+          const coreDigits = pred.focus2DAndWin6.win7CoreDigits || pred.focus2DAndWin6.win6CoreDigits;
 
           const cardStyle = isRed
             ? 'bg-rose-950/35 border-rose-500/50 hover:border-rose-400'
@@ -148,45 +193,45 @@ export const AllLotteriesOverview: React.FC<AllLotteriesOverviewProps> = ({
               key={item.id}
               type="button"
               onClick={() => onSelectLottery(item.id)}
-              className={`text-left rounded-xl border p-3 space-y-2 transition-all cursor-pointer ${cardStyle} ${
+              className={`text-left rounded-xl border p-2.5 space-y-1.5 transition-all cursor-pointer ${cardStyle} ${
                 isSelected ? 'ring-2 ring-white/80' : ''
               }`}
             >
-              <div className="flex items-start justify-between gap-1.5">
+              <div className="flex items-start justify-between gap-1">
                 <div className="min-w-0">
-                  <div className="text-sm font-bold text-white truncate">
+                  <div className="text-xs sm:text-sm font-bold text-white truncate">
                     {item.shortName}
                   </div>
-                  <div className="text-[11px] text-slate-400 truncate">
-                    งวด {pred.drawDate}
+                  <div className="text-[10px] text-slate-400 truncate">
+                    {item.drawTimeLabel} · {pred.drawDate.split(' ').slice(0, 2).join(' ')}
                   </div>
                 </div>
-                <StatusIcon className={`w-4 h-4 shrink-0 mt-0.5 ${statusTextColor}`} />
+                <StatusIcon className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${statusTextColor}`} />
               </div>
 
-              <div className={`text-xs font-bold ${statusTextColor}`}>
+              <div className={`text-[11px] font-bold ${statusTextColor}`}>
                 {statusText}
               </div>
 
               {isRed ? (
-                <div className="text-[11px] text-rose-200/90 font-medium pt-1 border-t border-rose-500/25">
+                <div className="text-[10px] text-rose-200/90 font-medium pt-1 border-t border-rose-500/25">
                   งดแสดงตัวเลข (0/3 งวด)
                 </div>
               ) : (
                 <div className="space-y-0.5 pt-1 border-t border-slate-800/80">
-                  <div className="text-xs font-mono font-bold text-amber-300 tracking-wide">
-                    {pred.focus2DAndWin6.win6CoreDigits.join('-')}
+                  <div className="text-[11px] font-mono font-bold text-amber-300 tracking-tight">
+                    {coreDigits.join('-')}
                   </div>
-                  <div className="flex items-center justify-between text-[11px] text-slate-400 font-mono">
-                    <span>โต๊ด 20 ชุด</span>
+                  <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
+                    <span>โต๊ด 35</span>
                     <span className="text-slate-200 font-semibold">{toadPct}%</span>
                   </div>
                 </div>
               )}
 
               {pred.isDataStale && !isRed && (
-                <div className="text-[10px] text-amber-300/90 truncate">
-                  ค้าง: ล่าสุด {pred.latestDrawDateStr || '-'}
+                <div className="text-[9px] text-amber-300/90 truncate">
+                  ค้าง: {pred.latestDrawDateStr || '-'}
                 </div>
               )}
             </button>

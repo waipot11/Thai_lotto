@@ -141,7 +141,7 @@ export function formatTelegramSectionHtml(
   const focusW6 = pred.focus2DAndWin6;
   const w3Bt = pred.wheeling3DBacktest;
   const btWindow = w3Bt?.totalEvaluated || 200;
-  const btToad20Pct = w3Bt?.win6Toad20WinRatePercent ?? 0;
+  const btToad35Pct = w3Bt?.win7Toad35WinRatePercent ?? w3Bt?.win6Toad20WinRatePercent ?? 0;
 
   // ส่วนหัวกระชับ อ่านง่าย (ใช้ \n เท่านั้น ไม่ใช้ <br>)
   const lines: string[] = [];
@@ -172,16 +172,16 @@ export function formatTelegramSectionHtml(
   if (includeScaling) {
     lines.push(`${trafficEmoji} <b>สถานะ:</b> <b>${escapeTelegramHtml(trafficText)}</b>`);
   }
-  lines.push(`📈 สถิติโต๊ด 20 ชุด (${btWindow} งวด): <b>${btToad20Pct}%</b>`);
+  lines.push(`📈 สถิติโต๊ด 35 ชุด (${btWindow} งวด): <b>${btToad35Pct}%</b>`);
 
-  // วิน 6 หลัก · 3 ตัวโต๊ด 20 ชุด เพียวๆ (เรียงเลข 0 ไว้ท้ายเสมอ)
+  // วิน 7 หลัก · 3 ตัวโต๊ด 35 ชุด เพียวๆ (เรียงเลข 0 ไว้ท้ายเสมอ)
   if (focusW6) {
-    const coreDigits = focusW6.win6CoreDigits;
-    const toadSets = focusW6.win6Toad20Sets;
+    const coreDigits = focusW6.win7CoreDigits || focusW6.win6CoreDigits;
+    const toadSets = focusW6.win7Toad35Sets || focusW6.win6Toad20Sets;
     const toadGrid = formatGridPreLines(toadSets, 5);
 
     lines.push('');
-    lines.push(`🎲 <b>วิน 6 หลัก:</b> <b>${escapeTelegramHtml(coreDigits.join(' - '))}</b>`);
+    lines.push(`🎲 <b>วิน 7 หลัก:</b> <b>${escapeTelegramHtml(coreDigits.join(' - '))}</b>`);
     lines.push(`⭐ <b>3 ตัวโต๊ด ${toadSets.length} ชุด (เรียง 0 ท้าย):</b>`);
     lines.push(`<pre>${escapeTelegramHtml(toadGrid)}</pre>`);
     lines.push(`📋 <b>คัดลอก ${toadSets.length} ชุด:</b>`);

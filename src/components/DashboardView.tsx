@@ -192,10 +192,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       await handleCopyGroup(redCaptionParts.join('\n'), setCopiedFbCaption);
       return;
     }
-    const toad20Lines: string[] = [];
-    for (let i = 0; i < focusW6.win6Toad20Sets.length; i += 5) {
-      toad20Lines.push(focusW6.win6Toad20Sets.slice(i, i + 5).join('  '));
+    const toadSets = focusW6.win7Toad35Sets || focusW6.win6Toad20Sets;
+    const toadLines: string[] = [];
+    for (let i = 0; i < toadSets.length; i += 7) {
+      toadLines.push(toadSets.slice(i, i + 7).join('  '));
     }
+    const coreDigits = focusW6.win7CoreDigits || focusW6.win6CoreDigits;
     const isStaleLocked = prediction.isDataStale && cb.status === 'yellow_nearmiss' && cb.recommendedBudgetBaht === 0;
     const statusLine = isStaleLocked
       ? `🟡 สถานะพอร์ต: ล็อกสีเขียวชั่วคราว (ข้อมูลค้าง · รอซิงค์ผลล่าสุด)`
@@ -206,18 +208,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       `📌 ${prediction.lotteryName} งวดวันที่ ${nextDraw.drawDateStr} (${nextDraw.dayOfWeek})`,
       statusLine,
       '━━━━━━━━━━━━━━',
-      `🎲 วิน 6 หลัก: ${focusW6.win6CoreDigits.join(' - ')}`,
-      `⭐ 3 ตัวโต๊ด 20 ชุด (เรียง 0 ท้าย):`,
-      ...toad20Lines,
+      `🎲 วิน 7 หลัก: ${coreDigits.join(' - ')}`,
+      `⭐ 3 ตัวโต๊ด ${toadSets.length} ชุด (เรียง 0 ท้าย):`,
+      ...toadLines,
       '━━━━━━━━━━━━━━',
-      `📋 คัดลอก 20 ชุด: ${focusW6.win6Toad20Sets.join(',')}`
+      `📋 คัดลอก ${toadSets.length} ชุด: ${toadSets.join(',')}`
     ];
     await handleCopyGroup(captionParts.join('\n'), setCopiedFbCaption);
   };
 
   const handleDownloadFacebookCard = () => {
     const canvas = document.createElement('canvas');
-    renderLotteryCardToCanvas(canvas, prediction, 'AI หวยชุด 4 ประเทศ · วิน 6 หลัก 3 ตัวโต๊ด 20 ชุด');
+    renderLotteryCardToCanvas(canvas, prediction, 'AI หวยชุด & หวยหุ้น · วิน 7 หลัก 3 ตัวโต๊ด 35 ชุด');
     const link = document.createElement('a');
     link.download = `fb-card-${prediction.lotteryType}-${prediction.drawDateIso}.png`;
     link.href = canvas.toDataURL('image/png');
@@ -233,7 +235,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     try {
       await onRecalculateStats?.();
       setRecalcNotice(
-        `คำนวณสถิติย้อนหลัง ${w3Bt?.totalEvaluated ?? 200} งวดใหม่เรียบร้อย (เกณฑ์ชุดหลักจริง: เด่น 2 ตัว 10 หาง หรือ โต๊ด 20 ชุด)`
+        `คำนวณสถิติย้อนหลัง ${w3Bt?.totalEvaluated ?? 200} งวดใหม่เรียบร้อย (เกณฑ์ชุดหลักจริง: เด่น 2 ตัว 10 หาง หรือ โต๊ด 35 ชุด)`
       );
       setTimeout(() => setRecalcNotice(null), 5000);
     } finally {
@@ -568,19 +570,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-sm font-semibold text-emerald-300">
                   <Target className="w-4 h-4 shrink-0" />
-                  <span>วิน 6 หลัก · 3 ตัวโต๊ด 20 ชุด (เพียวๆ · ตรงกับ Telegram)</span>
+                  <span>วิน 7 หลัก · 3 ตัวโต๊ด 35 ชุด (เพียวๆ · ตรงกับ Telegram)</span>
                 </div>
                 <span className="text-xs font-mono text-slate-400">
-                  4 ออกบ่อย 5 งวด + 2 ค้างนาน 10 งวด
+                  5 ออกบ่อย 5 งวด + 2 ค้างนาน 10 งวด
                 </span>
               </div>
 
-              {/* 6 Golden Win-6 Digits */}
-              <div className="grid grid-cols-6 gap-2 sm:gap-3 font-mono tabular-nums">
-                {focusW6.win6CoreDigits.map((dg) => (
+              {/* 7 Golden Win-7 Digits */}
+              <div className="grid grid-cols-7 gap-1.5 sm:gap-2.5 font-mono tabular-nums">
+                {(focusW6.win7CoreDigits || focusW6.win6CoreDigits).map((dg) => (
                   <div
-                    key={`hero-w6-${dg}`}
-                    className="h-14 sm:h-16 rounded-xl flex items-center justify-center text-2xl sm:text-3xl font-extrabold bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 border border-amber-300 shadow-sm"
+                    key={`hero-w7-${dg}`}
+                    className="h-12 sm:h-16 rounded-xl flex items-center justify-center text-xl sm:text-3xl font-extrabold bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 border border-amber-300 shadow-sm"
                   >
                     {dg}
                   </div>
@@ -588,26 +590,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
             </div>
 
-            {/* Pure 5x4 Grid of 20 3-Digit Toad Sets (zero-last) */}
+            {/* Pure 7x5 Grid of 35 3-Digit Toad Sets (zero-last) */}
             <div className="pt-4 border-t border-slate-800 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-semibold text-amber-300">
-                  3 ตัวโต๊ด 20 ชุด (เรียงเลข 0 ไว้ตำแหน่งสุดท้ายเสมอ)
+                  3 ตัวโต๊ด 35 ชุด (เรียงเลข 0 ไว้ตำแหน่งสุดท้ายเสมอ)
                 </span>
                 {w3Bt && (
                   <span className="font-mono text-slate-300 tabular-nums">
                     สถิติ {w3Bt.totalEvaluated} งวด:{' '}
-                    <strong className="text-emerald-300">{w3Bt.win6Toad20WinRatePercent ?? 0}%</strong>
+                    <strong className="text-emerald-300">
+                      {w3Bt.win7Toad35WinRatePercent ?? w3Bt.win6Toad20WinRatePercent ?? 0}%
+                    </strong>
                   </span>
                 )}
               </div>
 
-              <div className="grid grid-cols-5 gap-2 font-mono tabular-nums">
-                {focusW6.win6Toad20Sets.map((set3, idx) => (
+              <div className="grid grid-cols-5 sm:grid-cols-7 gap-1.5 sm:gap-2 font-mono tabular-nums">
+                {(focusW6.win7Toad35Sets || focusW6.win6Toad20Sets).map((set3, idx) => (
                   <div
                     key={`hero-toad-${set3}`}
-                    className={`py-2.5 px-1 rounded-lg border text-center text-base sm:text-lg font-extrabold tracking-wider ${
-                      idx < 5
+                    className={`py-2 px-1 rounded-lg border text-center text-sm sm:text-base font-extrabold tracking-wider ${
+                      idx < 7
                         ? 'bg-amber-500/15 border-amber-400/60 text-amber-200'
                         : 'bg-slate-900 border-slate-700/80 text-white'
                     }`}
@@ -621,13 +625,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <button
                   type="button"
                   onClick={() =>
-                    handleCopyGroup(focusW6.win6Toad20Sets.join(','), setCopiedWin6Toad20)
+                    handleCopyGroup(
+                      (focusW6.win7Toad35Sets || focusW6.win6Toad20Sets).join(','),
+                      setCopiedWin6Toad20
+                    )
                   }
                   className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   {copiedWin6Toad20 ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>
-                    {copiedWin6Toad20 ? 'คัดลอก 20 ชุดแล้ว!' : 'คัดลอกโต๊ด 20 ชุด'}
+                    {copiedWin6Toad20 ? 'คัดลอก 35 ชุดแล้ว!' : 'คัดลอกโต๊ด 35 ชุด'}
                   </span>
                 </button>
 

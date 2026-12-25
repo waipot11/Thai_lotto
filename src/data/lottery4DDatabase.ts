@@ -147,6 +147,321 @@ export const LOTTERY_4D_META_MAP: Record<Lottery4DType, Lottery4DMeta> = {
       'ค้นหาเฉพาะ "ผลสลากออมสินพิเศษ" (ออก 10:30 น. ประกาศผลครบ 11:10 น.) ใช้เลขท้าย 4 ตัว (และ 3 ตัวท้าย) ของรางวัลที่ 1 สลากออมสิน 7 หลัก ห้ามดึงผลหวยรัฐบาลไทยภาคบ่าย (16:00 น.) มาปนเด็ดขาด',
     searchQueryHint: 'ผลสลากออมสินพิเศษ รางวัลที่ 1 ย้อนหลัง ล่าสุด',
     accentColor: 'pink'
+  },
+  stock_nikkei_am: {
+    id: 'stock_nikkei_am',
+    name: 'หวยหุ้นนิเคอิเช้า (Nikkei 225 AM)',
+    shortName: 'นิเคอิเช้า',
+    category: 'stock',
+    stockSymbol: '^N225',
+    stockSession: 'morning',
+    countryCode: 'JP',
+    countryName: 'ญี่ปุ่น',
+    strategyMode: '4d',
+    scheduleLabel: 'ออกทุกวันจันทร์–ศุกร์ เวลา 09:30 น.',
+    drawDaysOfWeek: [1, 2, 3, 4, 5],
+    drawTimeLabel: '09:30 น.',
+    drawTimeMinutes: 9 * 60 + 30,
+    autoFetchTimeLabel: '09:40 น.',
+    autoFetchTimeMinutes: 9 * 60 + 40,
+    defaultDaysBeforeDraw: 0,
+    strictParsingRule: 'ใช้หลักสิบ-หลักหน่วย + ทศนิยม 2 ตำแหน่ง ของดัชนี Nikkei 225 (^N225) ปิดรอบเช้า (3 ตัวบน = หลักหน่วย+ทศนิยม 2 ตำแหน่ง)',
+    searchQueryHint: 'ผลหวยหุ้นนิเคอิเช้า Nikkei 225 ล่าสุด',
+    accentColor: 'indigo'
+  },
+  stock_china_am: {
+    id: 'stock_china_am',
+    name: 'หวยหุ้นจีนเช้า (SZSE Component AM)',
+    shortName: 'จีนเช้า',
+    category: 'stock',
+    stockSymbol: '399001.SZ',
+    stockSession: 'morning',
+    countryCode: 'CN',
+    countryName: 'จีน',
+    strategyMode: '4d',
+    scheduleLabel: 'ออกทุกวันจันทร์–ศุกร์ เวลา 10:30 น.',
+    drawDaysOfWeek: [1, 2, 3, 4, 5],
+    drawTimeLabel: '10:30 น.',
+    drawTimeMinutes: 10 * 60 + 30,
+    autoFetchTimeLabel: '10:40 น.',
+    autoFetchTimeMinutes: 10 * 60 + 40,
+    defaultDaysBeforeDraw: 0,
+    strictParsingRule: 'ใช้หลักสิบ-หลักหน่วย + ทศนิยม 2 ตำแหน่ง ของดัชนี SZSE Component (399001.SZ) ปิดรอบเช้า',
+    searchQueryHint: 'ผลหวยหุ้นจีนเช้า SZSE 399001 ล่าสุด',
+    accentColor: 'rose'
+  },
+  stock_hsi_am: {
+    id: 'stock_hsi_am',
+    name: 'หวยหุ้นฮั่งเส็งเช้า (Hang Seng AM)',
+    shortName: 'ฮั่งเส็งเช้า',
+    category: 'stock',
+    stockSymbol: '^HSI',
+    stockSession: 'morning',
+    countryCode: 'HK',
+    countryName: 'ฮ่องกง',
+    strategyMode: '4d',
+    scheduleLabel: 'ออกทุกวันจันทร์–ศุกร์ เวลา 11:00 น.',
+    drawDaysOfWeek: [1, 2, 3, 4, 5],
+    drawTimeLabel: '11:00 น.',
+    drawTimeMinutes: 11 * 60,
+    autoFetchTimeLabel: '11:10 น.',
+    autoFetchTimeMinutes: 11 * 60 + 10,
+    defaultDaysBeforeDraw: 0,
+    strictParsingRule: 'ใช้หลักสิบ-หลักหน่วย + ทศนิยม 2 ตำแหน่ง ของดัชนี Hang Seng (^HSI) ปิดรอบเช้า',
+    searchQueryHint: 'ผลหวยหุ้นฮั่งเส็งเช้า Hang Seng ล่าสุด',
+    accentColor: 'cyan'
+  },
+  stock_taiwan: {
+    id: 'stock_taiwan',
+    name: 'หวยหุ้นไต้หวัน (TAIEX)',
+    shortName: 'ไต้หวัน',
+    category: 'stock',
+    stockSymbol: '^TWII',
+    stockSession: 'close',
+    countryCode: 'TW',
+    countryName: 'ไต้หวัน',
+    strategyMode: '4d',
+    scheduleLabel: 'ออกทุกวันจันทร์–ศุกร์ เวลา 12:30 น.',
+    drawDaysOfWeek: [1, 2, 3, 4, 5],
+    drawTimeLabel: '12:30 น.',
+    drawTimeMinutes: 12 * 60 + 30,
+    autoFetchTimeLabel: '12:40 น.',
+    autoFetchTimeMinutes: 12 * 60 + 40,
+    defaultDaysBeforeDraw: 0,
+    strictParsingRule: 'ใช้หลักสิบ-หลักหน่วย + ทศนิยม 2 ตำแหน่ง ของดัชนี TAIEX (^TWII) ปิดตลาด',
+    searchQueryHint: 'ผลหวยหุ้นไต้หวัน TAIEX ล่าสุด',
+    accentColor: 'violet'
+  },
+  stock_nikkei_pm: {
+    id: 'stock_nikkei_pm',
+    name: 'หวยหุ้นนิเคอิบ่าย (Nikkei 225 PM)',
+    shortName: 'นิเคอิบ่าย',
+    category: 'stock',
+    stockSymbol: '^N225',
+    stockSession: 'afternoon',
+    countryCode: 'JP',
+    countryName: 'ญี่ปุ่น',
+    strategyMode: '4d',
+    scheduleLabel: 'ออกทุกวันจันทร์–ศุกร์ เวลา 13:00 น.',
+    drawDaysOfWeek: [1, 2, 3, 4, 5],
+    drawTimeLabel: '13:00 น.',
+    drawTimeMinutes: 13 * 60,
+    autoFetchTimeLabel: '13:15 น.',
+    autoFetchTimeMinutes: 13 * 60 + 15,
+    defaultDaysBeforeDraw: 0,
+    strictParsingRule: 'ใช้หลักสิบ-หลักหน่วย + ทศนิยม 2 ตำแหน่ง ของดัชนี Nikkei 225 (^N225) ปิดตลาดรอบบ่าย',
+    searchQueryHint: 'ผลหวยหุ้นนิเคอิบ่าย Nikkei 225 ล่าสุด',
+    accentColor: 'indigo'
+  },
+  stock_korea: {
+    id: 'stock_korea',
+    name: 'หวยหุ้นเกาหลี (KOSPI)',
+    shortName: 'เกาหลี',
+    category: 'stock',
+    stockSymbol: '^KS11',
+    stockSession: 'close',
+    countryCode: 'KR',
+    countryName: 'เกาหลีใต้',
+    strategyMode: '4d',
+    scheduleLabel: 'ออกทุกวันจันทร์–ศุกร์ เวลา 13:30 น.',
+    drawDaysOfWeek: [1, 2, 3, 4, 5],
+    drawTimeLabel: '13:30 น.',
+    drawTimeMinutes: 13 * 60 + 30,
+    autoFetchTimeLabel: '13:45 น.',
+    autoFetchTimeMinutes: 13 * 60 + 45,
+    defaultDaysBeforeDraw: 0,
+    strictParsingRule: 'ใช้หลักสิบ-หลักหน่วย + ทศนิยม 2 ตำแหน่ง ของดัชนี KOSPI (^KS11) ปิดตลาด',
+    searchQueryHint: 'ผลหวยหุ้นเกาหลี KOSPI ล่าสุด',
+    accentColor: 'sky'
+  },
+  stock_china_pm: {
+    id: 'stock_china_pm',
+    name: 'หวยหุ้นจีนบ่าย (SZSE Component PM)',
+    shortName: 'จีนบ่าย',
+    category: 'stock',
+    stockSymbol: '399001.SZ',
+    stockSession: 'afternoon',
+    countryCode: 'CN',
+    countryName: 'จีน',
+    strategyMode: '4d',
+    scheduleLabel: 'ออกทุกวันจันทร์–ศุกร์ เวลา 14:00 น.',
+    drawDaysOfWeek: [1, 2, 3, 4, 5],
+    drawTimeLabel: '14:00 น.',
+    drawTimeMinutes: 14 * 60,
+    autoFetchTimeLabel: '14:15 น.',
+    autoFetchTimeMinutes: 14 * 60 + 15,
+    defaultDaysBeforeDraw: 0,
+    strictParsingRule: 'ใช้หลักสิบ-หลักหน่วย + ทศนิยม 2 ตำแหน่ง ของดัชนี SZSE Component (399001.SZ) ปิดตลาดรอบบ่าย',
+    searchQueryHint: 'ผลหวยหุ้นจีนบ่าย SZSE 399001 ล่าสุด',
+    accentColor: 'rose'
+  },
+  stock_hsi_pm: {
+    id: 'stock_hsi_pm',
+    name: 'หวยหุ้นฮั่งเส็งบ่าย (Hang Seng PM)',
+    shortName: 'ฮั่งเส็งบ่าย',
+    category: 'stock',
+    stockSymbol: '^HSI',
+    stockSession: 'afternoon',
+    countryCode: 'HK',
+    countryName: 'ฮ่องกง',
+    strategyMode: '4d',
+    scheduleLabel: 'ออกทุกวันจันทร์–ศุกร์ เวลา 15:00 น.',
+    drawDaysOfWeek: [1, 2, 3, 4, 5],
+    drawTimeLabel: '15:00 น.',
+    drawTimeMinutes: 15 * 60,
+    autoFetchTimeLabel: '15:15 น.',
+    autoFetchTimeMinutes: 15 * 60 + 15,
+    defaultDaysBeforeDraw: 0,
+    strictParsingRule: 'ใช้หลักสิบ-หลักหน่วย + ทศนิยม 2 ตำแหน่ง ของดัชนี Hang Seng (^HSI) ปิดตลาดรอบบ่าย',
+    searchQueryHint: 'ผลหวยหุ้นฮั่งเส็งบ่าย Hang Seng ล่าสุด',
+    accentColor: 'cyan'
+  },
+  stock_singapore: {
+    id: 'stock_singapore',
+    name: 'หวยหุ้นสิงคโปร์ (STI)',
+    shortName: 'สิงคโปร์',
+    category: 'stock',
+    stockSymbol: '^STI',
+    stockSession: 'close',
+    countryCode: 'SG',
+    countryName: 'สิงคโปร์',
+    strategyMode: '4d',
+    scheduleLabel: 'ออกทุกวันจันทร์–ศุกร์ เวลา 16:00 น.',
+    drawDaysOfWeek: [1, 2, 3, 4, 5],
+    drawTimeLabel: '16:00 น.',
+    drawTimeMinutes: 16 * 60,
+    autoFetchTimeLabel: '16:15 น.',
+    autoFetchTimeMinutes: 16 * 60 + 15,
+    defaultDaysBeforeDraw: 0,
+    strictParsingRule: 'ใช้หลักสิบ-หลักหน่วย + ทศนิยม 2 ตำแหน่ง ของดัชนี Straits Times (^STI) ปิดตลาด',
+    searchQueryHint: 'ผลหวยหุ้นสิงคโปร์ STI ล่าสุด',
+    accentColor: 'teal'
+  },
+  stock_thai_pm: {
+    id: 'stock_thai_pm',
+    name: 'หวยหุ้นไทยเย็น (SET Index)',
+    shortName: 'หุ้นไทยเย็น',
+    category: 'stock',
+    stockSymbol: '^SET.BK',
+    stockSession: 'close',
+    countryCode: 'TH',
+    countryName: 'ประเทศไทย',
+    strategyMode: '4d',
+    scheduleLabel: 'ออกทุกวันจันทร์–ศุกร์ เวลา 16:40 น.',
+    drawDaysOfWeek: [1, 2, 3, 4, 5],
+    drawTimeLabel: '16:40 น.',
+    drawTimeMinutes: 16 * 60 + 40,
+    autoFetchTimeLabel: '16:50 น.',
+    autoFetchTimeMinutes: 16 * 60 + 50,
+    defaultDaysBeforeDraw: 0,
+    strictParsingRule: 'ใช้หลักสิบ-หลักหน่วย + ทศนิยม 2 ตำแหน่ง ของดัชนี SET Index (^SET.BK) ปิดตลาดเย็น',
+    searchQueryHint: 'ผลหวยหุ้นไทยเย็น SET Index ล่าสุด',
+    accentColor: 'amber'
+  },
+  stock_india: {
+    id: 'stock_india',
+    name: 'หวยหุ้นอินเดีย (BSE SENSEX)',
+    shortName: 'อินเดีย',
+    category: 'stock',
+    stockSymbol: '^BSESN',
+    stockSession: 'close',
+    countryCode: 'IN',
+    countryName: 'อินเดีย',
+    strategyMode: '4d',
+    scheduleLabel: 'ออกทุกวันจันทร์–ศุกร์ เวลา 17:00 น.',
+    drawDaysOfWeek: [1, 2, 3, 4, 5],
+    drawTimeLabel: '17:00 น.',
+    drawTimeMinutes: 17 * 60,
+    autoFetchTimeLabel: '17:15 น.',
+    autoFetchTimeMinutes: 17 * 60 + 15,
+    defaultDaysBeforeDraw: 0,
+    strictParsingRule: 'ใช้หลักสิบ-หลักหน่วย + ทศนิยม 2 ตำแหน่ง ของดัชนี BSE SENSEX (^BSESN) ปิดตลาด',
+    searchQueryHint: 'ผลหวยหุ้นอินเดีย SENSEX ล่าสุด',
+    accentColor: 'orange'
+  },
+  stock_egypt: {
+    id: 'stock_egypt',
+    name: 'หวยหุ้นอียิปต์ (EGX 30)',
+    shortName: 'อียิปต์',
+    category: 'stock',
+    stockSymbol: '^CASE30',
+    stockSession: 'close',
+    countryCode: 'EG',
+    countryName: 'อียิปต์',
+    strategyMode: '4d',
+    scheduleLabel: 'ออกทุกวันอาทิตย์–พฤหัสบดี เวลา 19:30 น.',
+    drawDaysOfWeek: [0, 1, 2, 3, 4],
+    drawTimeLabel: '19:30 น.',
+    drawTimeMinutes: 19 * 60 + 30,
+    autoFetchTimeLabel: '19:45 น.',
+    autoFetchTimeMinutes: 19 * 60 + 45,
+    defaultDaysBeforeDraw: 0,
+    strictParsingRule: 'ใช้หลักสิบ-หลักหน่วย + ทศนิยม 2 ตำแหน่ง ของดัชนี EGX 30 (^CASE30) ปิดตลาด',
+    searchQueryHint: 'ผลหวยหุ้นอียิปต์ EGX 30 ล่าสุด',
+    accentColor: 'lime'
+  },
+  stock_uk: {
+    id: 'stock_uk',
+    name: 'หวยหุ้นอังกฤษ (FTSE 100)',
+    shortName: 'อังกฤษ',
+    category: 'stock',
+    stockSymbol: '^FTSE',
+    stockSession: 'close',
+    countryCode: 'GB',
+    countryName: 'อังกฤษ',
+    strategyMode: '4d',
+    scheduleLabel: 'ออกทุกวันจันทร์–ศุกร์ เวลา 22:30 น.',
+    drawDaysOfWeek: [1, 2, 3, 4, 5],
+    drawTimeLabel: '22:30 น.',
+    drawTimeMinutes: 22 * 60 + 30,
+    autoFetchTimeLabel: '22:45 น.',
+    autoFetchTimeMinutes: 22 * 60 + 45,
+    defaultDaysBeforeDraw: 0,
+    strictParsingRule: 'ใช้หลักสิบ-หลักหน่วย + ทศนิยม 2 ตำแหน่ง ของดัชนี FTSE 100 (^FTSE) ปิดตลาด',
+    searchQueryHint: 'ผลหวยหุ้นอังกฤษ FTSE 100 ล่าสุด',
+    accentColor: 'sky'
+  },
+  stock_germany: {
+    id: 'stock_germany',
+    name: 'หวยหุ้นเยอรมัน (DAX)',
+    shortName: 'เยอรมัน',
+    category: 'stock',
+    stockSymbol: '^GDAXI',
+    stockSession: 'close',
+    countryCode: 'DE',
+    countryName: 'เยอรมนี',
+    strategyMode: '4d',
+    scheduleLabel: 'ออกทุกวันจันทร์–ศุกร์ เวลา 22:30 น.',
+    drawDaysOfWeek: [1, 2, 3, 4, 5],
+    drawTimeLabel: '22:30 น.',
+    drawTimeMinutes: 22 * 60 + 30,
+    autoFetchTimeLabel: '22:45 น.',
+    autoFetchTimeMinutes: 22 * 60 + 45,
+    defaultDaysBeforeDraw: 0,
+    strictParsingRule: 'ใช้หลักสิบ-หลักหน่วย + ทศนิยม 2 ตำแหน่ง ของดัชนี DAX (^GDAXI) ปิดตลาด',
+    searchQueryHint: 'ผลหวยหุ้นเยอรมัน DAX ล่าสุด',
+    accentColor: 'violet'
+  },
+  stock_dowjones: {
+    id: 'stock_dowjones',
+    name: 'หวยหุ้นดาวโจนส์ (Dow Jones)',
+    shortName: 'ดาวโจนส์',
+    category: 'stock',
+    stockSymbol: '^DJI',
+    stockSession: 'close',
+    countryCode: 'US',
+    countryName: 'สหรัฐอเมริกา',
+    strategyMode: '4d',
+    scheduleLabel: 'ออกทุกวันอังคาร–เสาร์ เวลา 03:00 น. (ตามรอบปิดตลาดสหรัฐฯ)',
+    drawDaysOfWeek: [2, 3, 4, 5, 6],
+    drawTimeLabel: '03:00 น.',
+    drawTimeMinutes: 3 * 60,
+    autoFetchTimeLabel: '03:15 น.',
+    autoFetchTimeMinutes: 3 * 60 + 15,
+    defaultDaysBeforeDraw: 0,
+    strictParsingRule: 'ใช้หลักสิบ-หลักหน่วย + ทศนิยม 2 ตำแหน่ง ของดัชนี Dow Jones (^DJI) ปิดตลาด',
+    searchQueryHint: 'ผลหวยหุ้นดาวโจนส์ Dow Jones ล่าสุด',
+    accentColor: 'emerald'
   }
 };
 
@@ -156,17 +471,27 @@ export const LOTTERY_4D_LIST: Lottery4DMeta[] = [
   LOTTERY_4D_META_MAP.vietnam,
   LOTTERY_4D_META_MAP.thai,
   LOTTERY_4D_META_MAP.baac,
-  LOTTERY_4D_META_MAP.gsb
+  LOTTERY_4D_META_MAP.gsb,
+  LOTTERY_4D_META_MAP.stock_nikkei_am,
+  LOTTERY_4D_META_MAP.stock_china_am,
+  LOTTERY_4D_META_MAP.stock_hsi_am,
+  LOTTERY_4D_META_MAP.stock_taiwan,
+  LOTTERY_4D_META_MAP.stock_nikkei_pm,
+  LOTTERY_4D_META_MAP.stock_korea,
+  LOTTERY_4D_META_MAP.stock_china_pm,
+  LOTTERY_4D_META_MAP.stock_hsi_pm,
+  LOTTERY_4D_META_MAP.stock_singapore,
+  LOTTERY_4D_META_MAP.stock_thai_pm,
+  LOTTERY_4D_META_MAP.stock_india,
+  LOTTERY_4D_META_MAP.stock_egypt,
+  LOTTERY_4D_META_MAP.stock_uk,
+  LOTTERY_4D_META_MAP.stock_germany,
+  LOTTERY_4D_META_MAP.stock_dowjones
 ];
 
-export const DEFAULT_DAYS_BEFORE_BY_LOTTERY: Record<Lottery4DType, number> = {
-  lao: LOTTERY_4D_META_MAP.lao.defaultDaysBeforeDraw,
-  malay: LOTTERY_4D_META_MAP.malay.defaultDaysBeforeDraw,
-  vietnam: LOTTERY_4D_META_MAP.vietnam.defaultDaysBeforeDraw,
-  thai: LOTTERY_4D_META_MAP.thai.defaultDaysBeforeDraw,
-  baac: LOTTERY_4D_META_MAP.baac.defaultDaysBeforeDraw,
-  gsb: LOTTERY_4D_META_MAP.gsb.defaultDaysBeforeDraw
-};
+export const DEFAULT_DAYS_BEFORE_BY_LOTTERY: Record<Lottery4DType, number> = Object.fromEntries(
+  LOTTERY_4D_LIST.map((m) => [m.id, m.defaultDaysBeforeDraw])
+) as Record<Lottery4DType, number>;
 
 export function getEffectiveDaysBeforeDraw(
   lotteryType: Lottery4DType,
@@ -352,13 +677,68 @@ function buildDayOfMonth200Draws(type: 'baac' | 'gsb'): LotteryDraw4D[] {
   return draws;
 }
 
+function buildStock200Draws(type: Lottery4DType, seedNum: number): LotteryDraw4D[] {
+  const meta = LOTTERY_4D_META_MAP[type];
+  const allowedDays = new Set(meta.drawDaysOfWeek.length > 0 ? meta.drawDaysOfWeek : [1, 2, 3, 4, 5]);
+  const rng = seededRandom(seedNum);
+  const draws: LotteryDraw4D[] = [];
+  const cursor = new Date('2026-11-26T12:00:00Z');
+  let guard = 0;
+
+  while (draws.length < 200 && guard < 1500) {
+    guard++;
+    const dow = cursor.getUTCDay();
+    if (allowedDays.has(dow)) {
+      const idx = draws.length;
+      const iso = formatIsoDate(cursor);
+      const block = Math.floor(idx / 15);
+      const hotPair = [
+        String((block * 3 + (seedNum % 10)) % 10),
+        String((block * 7 + (Math.floor(seedNum / 7) % 10)) % 10)
+      ];
+      const pickDigit = (pos: number) => {
+        if (rng() < 0.2) return hotPair[pos % 2];
+        return String(Math.floor(rng() * 10));
+      };
+      const num4 = `${pickDigit(0)}${pickDigit(1)}${pickDigit(2)}${pickDigit(3)}`;
+      draws.push({
+        id: `${type}-${iso}`,
+        lotteryType: type,
+        drawDate: formatThaiDateLabel(cursor),
+        dateIso: iso,
+        dayOfWeek: THAI_DAY_NAMES[dow],
+        number4D: num4,
+        rawPrize: num4,
+        source: 'database'
+      });
+    }
+    cursor.setUTCDate(cursor.getUTCDate() - 1);
+  }
+  return draws;
+}
+
 const DEFAULT_4D_CACHE: Record<Lottery4DType, LotteryDraw4D[]> = {
   lao: buildScheduled200Draws('lao'),
   malay: buildScheduled200Draws('malay'),
   vietnam: buildScheduled200Draws('vietnam'),
   thai: buildThai200Draws(),
   baac: buildDayOfMonth200Draws('baac'),
-  gsb: buildDayOfMonth200Draws('gsb')
+  gsb: buildDayOfMonth200Draws('gsb'),
+  stock_nikkei_am: buildStock200Draws('stock_nikkei_am', 110225),
+  stock_china_am: buildStock200Draws('stock_china_am', 399001),
+  stock_hsi_am: buildStock200Draws('stock_hsi_am', 120888),
+  stock_taiwan: buildStock200Draws('stock_taiwan', 130777),
+  stock_nikkei_pm: buildStock200Draws('stock_nikkei_pm', 210225),
+  stock_korea: buildStock200Draws('stock_korea', 140333),
+  stock_china_pm: buildStock200Draws('stock_china_pm', 499001),
+  stock_hsi_pm: buildStock200Draws('stock_hsi_pm', 220888),
+  stock_singapore: buildStock200Draws('stock_singapore', 150444),
+  stock_thai_pm: buildStock200Draws('stock_thai_pm', 160555),
+  stock_india: buildStock200Draws('stock_india', 170666),
+  stock_egypt: buildStock200Draws('stock_egypt', 180777),
+  stock_uk: buildStock200Draws('stock_uk', 190888),
+  stock_germany: buildStock200Draws('stock_germany', 200999),
+  stock_dowjones: buildStock200Draws('stock_dowjones', 210111)
 };
 
 export function getDefault4DDraws(lotteryType: Lottery4DType): LotteryDraw4D[] {
@@ -366,14 +746,9 @@ export function getDefault4DDraws(lotteryType: Lottery4DType): LotteryDraw4D[] {
 }
 
 export function getAllDefault4DStore(): Record<Lottery4DType, LotteryDraw4D[]> {
-  return {
-    lao: [...DEFAULT_4D_CACHE.lao],
-    malay: [...DEFAULT_4D_CACHE.malay],
-    vietnam: [...DEFAULT_4D_CACHE.vietnam],
-    thai: [...DEFAULT_4D_CACHE.thai],
-    baac: [...DEFAULT_4D_CACHE.baac],
-    gsb: [...DEFAULT_4D_CACHE.gsb]
-  };
+  return Object.fromEntries(
+    LOTTERY_4D_LIST.map((m) => [m.id, [...DEFAULT_4D_CACHE[m.id]]])
+  ) as Record<Lottery4DType, LotteryDraw4D[]>;
 }
 
 // Strict 4D Validation (0000 - 9999 only; slices last 4 digits if rawPrize > 4 digits)
@@ -1145,7 +1520,43 @@ const LOTTERY_TUNING_PROFILE: Record<Lottery4DType, LotteryTuningProfile> = {
     markovWeight: 1.45,
     coldPauseMinStreak: 3,
     label: 'รายปักษ์ + Markov 3D (26 งวด)'
-  }
+  },
+  ...Object.fromEntries(
+    ([
+      'stock_nikkei_am',
+      'stock_china_am',
+      'stock_hsi_am',
+      'stock_taiwan',
+      'stock_nikkei_pm',
+      'stock_korea',
+      'stock_china_pm',
+      'stock_hsi_pm',
+      'stock_singapore',
+      'stock_thai_pm',
+      'stock_india',
+      'stock_egypt',
+      'stock_uk',
+      'stock_germany',
+      'stock_dowjones'
+    ] as const).map((id) => [
+      id,
+      {
+        recentWindowSize: 16,
+        sharpMomentumDraws: 6,
+        fullScoreWeight: 0.3,
+        momentumWeight: 2.35,
+        gapThreshold: 5,
+        repeatPenalty: -0.5,
+        consensusWeight: 0.48,
+        markovWeight: 1.25,
+        coldPauseMinStreak: 6,
+        label: 'หวยหุ้น จ.-ศ. (Short-Momentum 16 งวด)'
+      }
+    ])
+  ) as Record<
+    Exclude<Lottery4DType, 'lao' | 'malay' | 'vietnam' | 'thai' | 'baac' | 'gsb'>,
+    LotteryTuningProfile
+  >
 };
 
 function computeMarkovPairAffinity(pool: LotteryDraw4D[], recentWindowSize = 20) {
@@ -1796,8 +2207,8 @@ function evaluateDynamicTop5SourcesLast7Draws(
   );
 }
 
-// Pure Math: Win-6 Core Formula
-// 4 most frequent digits from the last 5 draws + 2 longest-absent (overdue) digits from the last 10 draws
+// Pure Math: Win-7 Core Formula (upgraded from Win-6 -> Win-7 across all lotteries)
+// 5 most frequent digits from the last 5 draws + 2 longest-absent (overdue) digits from the last 10 draws = 7 digits
 export function computeWin6CoreDigitsByFreqAndOverdue(draws: LotteryDraw4D[]): {
   win6CoreDigitsRanked: string[];
   win6CoreDigits: string[];
@@ -1847,7 +2258,7 @@ export function computeWin6CoreDigitsByFreqAndOverdue(draws: LotteryDraw4D[]): {
     }
   });
 
-  // 1) Pick 4 most frequent digits from the last 5 draws
+  // 1) Pick 5 most frequent digits from the last 5 draws
   const hotRanked = Array.from({ length: 10 }, (_, d) => ({
     digit: String(d),
     freq5All: freq5All[d],
@@ -1862,17 +2273,17 @@ export function computeWin6CoreDigitsByFreqAndOverdue(draws: LotteryDraw4D[]): {
       b.freq10All - a.freq10All ||
       Number(a.digit) - Number(b.digit)
   );
-  const hot4Digits = hotRanked.slice(0, 4).map((x) => x.digit);
-  const hot4Set = new Set(hot4Digits);
+  const hot5Digits = hotRanked.slice(0, 5).map((x) => x.digit);
+  const hot5Set = new Set(hot5Digits);
 
-  // 2) Pick 2 longest-absent (overdue) digits from the last 10 draws (strictly distinct from hot4)
+  // 2) Pick 2 longest-absent (overdue) digits from the last 10 draws (strictly distinct from hot5)
   const coldRanked = Array.from({ length: 10 }, (_, d) => ({
     digit: String(d),
     gap10: gap10[d],
     gapFull: gapFull[d],
     freq10All: freq10All[d]
   }))
-    .filter((x) => !hot4Set.has(x.digit))
+    .filter((x) => !hot5Set.has(x.digit))
     .sort(
       (a, b) =>
         b.gap10 - a.gap10 ||
@@ -1882,13 +2293,13 @@ export function computeWin6CoreDigitsByFreqAndOverdue(draws: LotteryDraw4D[]): {
     );
   const overdue2Digits = coldRanked.slice(0, 2).map((x) => x.digit);
 
-  const win6CoreDigitsRanked = [...hot4Digits, ...overdue2Digits];
+  const win6CoreDigitsRanked = [...hot5Digits, ...overdue2Digits];
   const win6CoreDigits = [...win6CoreDigitsRanked].sort((a, b) => Number(a) - Number(b));
   const win6Set = new Set(win6CoreDigits);
 
   const win6DigitStats = win6CoreDigitsRanked.map((digit, idx) => {
     const d = Number(digit);
-    const isHot = idx < 4;
+    const isHot = idx < 5;
     const score = isHot
       ? Math.round((freq5All[d] * 10 + freq5Tail3[d] * 2.5 + freq10All[d] * 0.5) * 10) / 10
       : Math.round((gap10[d] * 3 + Math.min(20, gapFull[d]) * 0.8) * 10) / 10;
@@ -1899,14 +2310,14 @@ export function computeWin6CoreDigitsByFreqAndOverdue(draws: LotteryDraw4D[]): {
     };
   });
 
-  const win6LowestStatDigit = win6CoreDigitsRanked[5] || win6CoreDigitsRanked[win6CoreDigitsRanked.length - 1];
-  const win5CoreDigits = [...win6CoreDigitsRanked.slice(0, 5)].sort((a, b) => Number(a) - Number(b));
+  const win6LowestStatDigit = win6CoreDigitsRanked[6] || win6CoreDigitsRanked[win6CoreDigitsRanked.length - 1];
+  const win5CoreDigits = [...win6CoreDigitsRanked.slice(0, 6)].sort((a, b) => Number(a) - Number(b));
 
   return {
     win6CoreDigitsRanked,
     win6CoreDigits,
     win6Set,
-    hot4Digits,
+    hot4Digits: hot5Digits,
     overdue2Digits,
     win6DigitStats,
     win6LowestStatDigit,
@@ -1980,7 +2391,7 @@ function computeAvoidDigitsByPosition(
       positionLabel: positionNames[posIdx],
       avoidDigits,
       lowestProbStats,
-      rationale: `${positionNames[posIdx]} เลี่ยง ${picked.map((x) => `${x.digit} (${x.probPct}%)`).join(' · ')} (คัดเฉพาะนอกชุดวิน 6 หลัก)`
+      rationale: `${positionNames[posIdx]} เลี่ยง ${picked.map((x) => `${x.digit} (${x.probPct}%)`).join(' · ')} (คัดเฉพาะนอกชุดวิน 7 หลัก)`
     };
   });
 
@@ -3276,6 +3687,8 @@ export function generateConfidenceWeightedSniper4D(
     focus2DPrimary4,
     win6CoreDigits,
     win6CoreDigitsRanked,
+    win7CoreDigits: win6CoreDigits,
+    win7Toad35Sets: win6Toad20Sets,
     win6LowestStatDigit,
     win6DigitStats,
     win6Toad20Sets,
@@ -3296,7 +3709,7 @@ export function generateConfidenceWeightedSniper4D(
     win5Doubles5Sets,
     win6FilteredStraightSets,
     avoidDigitsByPosition,
-    summaryNote: `โฟกัส 2 ตัวเด่น (กลับหน้า-หลัง): ${combinedFocus2DPairs.map((p) => p.straightPair).join(' · ')} | วิน 6 หลัก [${win6CoreDigits.join('-')}] (ออกบ่อย 5 งวด: ${hot4Digits.join('-')} + ค้างนาน 10 งวด: ${overdue2Digits.join('-')})`
+    summaryNote: `โฟกัส 2 ตัวเด่น (กลับหน้า-หลัง): ${combinedFocus2DPairs.map((p) => p.straightPair).join(' · ')} | วิน 7 หลัก [${win6CoreDigits.join('-')}] (ออกบ่อย 5 งวด: ${hot4Digits.join('-')} + ค้างนาน 10 งวด: ${overdue2Digits.join('-')})`
   };
 
   return {
@@ -3944,6 +4357,8 @@ export function evaluateMultiRegimeBacktest(
     focus2DWinRatePercent,
     win6Toad20HitCount,
     win6Toad20WinRatePercent,
+    win7Toad35HitCount: win6Toad20HitCount,
+    win7Toad35WinRatePercent: win6Toad20WinRatePercent,
     win6Two15HitCount,
     win6Two15WinRatePercent,
     primaryCombinedHitCount,

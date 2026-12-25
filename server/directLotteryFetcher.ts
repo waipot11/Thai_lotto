@@ -401,10 +401,162 @@ async function fetchThaigerSavingsLotteryDraws(
   };
 }
 
+function extractStock4DFromPrice(price: number): { number4D: string; rawPrize: string } | null {
+  if (!Number.isFinite(price) || price <= 0) return null;
+  const fixed = price.toFixed(2);
+  const digitsOnly = fixed.replace(/\./g, '');
+  if (digitsOnly.length < 4) return null;
+  const num4 = digitsOnly.slice(-4).padStart(4, '0');
+  if (!/^\d{4}$/.test(num4)) return null;
+  return { number4D: num4, rawPrize: fixed };
+}
+
+function getDateIsoAndMinutesInTz(unixSeconds: number, timeZone: string): { dateIso: string; minutesOfDay: number } {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  }).formatToParts(new Date(unixSeconds * 1000));
+  const pick = (t: string) => parts.find((p) => p.type === t)?.value || '00';
+  const dateIso = `${pick('year')}-${pick('month')}-${pick('day')}`;
+  const minutesOfDay = (Number(pick('hour')) || 0) * 60 + (Number(pick('minute')) || 0);
+  return { dateIso, minutesOfDay };
+}
+
+async function fetchStockDirectDraws(
+  lotteryType: Lottery4DType,
+  count: number
+): Promise<DirectLotteryFetchResult> {
+  const meta = LOTTERY_4D_META_MAP[lotteryType];
+  const symbol = meta?.stockSymbol;
+  if (!symbol) return { items: [], sources: [] };
+
+  const items: DirectFetchedDrawItem[] = [];
+  const sources: GroundingSourceLink[] = [
+    {
+      title: `Yahoo Finance (${symbol})`,
+      uri: `https://finance.yahoo.com/quote/${encodeURIComponent(symbol)}/`
+    }
+  ];
+
+  // For intraday AM/PM split markets (Tokyo, Shenzhen, Hong Kong), fetch 30m bars first
+  if (meta.stockSession === 'morning' || meta.stockSession === 'afternoon') {
+    const lunchCutoffMin =
+      symbol === '^N225' ? 12 * 60 : symbol === '399001.SZ' ? 12 * 60 : 12 * 60 + 30;
+    const marketTz =
+      symbol === '^N225' ? 'Asia/Tokyo' : symbol === '399001.SZ' ? 'Asia/Shanghai' : 'Asia/Hong_Kong';
+
+    try {
+      const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=1mo&interval=30m`;
+      const res = await fetchWithTimeout(url, {}, 7000);
+      if (res.ok) {
+        const json: any = await res.json();
+        const result = json?.chart?.result?.[0];
+        const ts: number[] = Array.isArray(result?.timestamp) ? result.timestamp : [];
+        const closes: (number | null)[] = result?.indicators?.quote?.[0]?.close || [];
+        const byDay = new Map<string, { morning?: { min: number; price: number }; afternoon?: { min: number; price: number } }>();
+
+        for (let i = 0; i < ts.length; i++) {
+          const price = closes[i];
+          if (typeof price !== 'number' || !Number.isFinite(price)) continue;
+          const { dateIso, minutesOfDay } = getDateIsoAndMinutesInTz(ts[i], marketTz);
+          const entry = byDay.get(dateIso) || {};
+          if (minutesOfDay <= lunchCutoffMin) {
+            if (!entry.morning || minutesOfDay >= entry.morning.min) {
+              entry.morning = { min: minutesOfDay, price };
+            }
+          } else {
+            if (!entry.afternoon || minutesOfDay >= entry.afternoon.min) {
+              entry.afternoon = { min: minutesOfDay, price };
+            }
+          }
+          byDay.set(dateIso, entry);
+        }
+
+        const nowBangkok = getDateIsoAndMinutesInTz(Math.floor(Date.now() / 1000), 'Asia/Bangkok');
+        for (const [dateIso, sess] of byDay.entries()) {
+          // Avoid treating an incomplete live session today as completed close
+          if (dateIso === nowBangkok.dateIso && nowBangkok.minutesOfDay < meta.drawTimeMinutes + 10) {
+            continue;
+          }
+          const picked = meta.stockSession === 'morning' ? sess.morning : sess.afternoon;
+          if (!picked) continue;
+          const parsed = extractStock4DFromPrice(picked.price);
+          if (!parsed) continue;
+          const norm = parseThaiOrIsoDate(lotteryType, undefined, dateIso, 0);
+          items.push({
+            drawDate: norm.drawDate,
+            dateIso: norm.dateIso,
+            dayOfWeek: norm.dayOfWeek,
+            rawPrize: parsed.rawPrize,
+            number4D: parsed.number4D
+          });
+        }
+      }
+    } catch {
+      // Fall through to 1d close backfill below
+    }
+  }
+
+  // Fetch daily closing bars (up to 1 year / ~250 real trading days) for close markets & PM historical depth
+  if (meta.stockSession !== 'morning' || items.length < 5) {
+    try {
+      const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=1y&interval=1d`;
+      const res = await fetchWithTimeout(url, {}, 7000);
+      if (res.ok) {
+        const json: any = await res.json();
+        const result = json?.chart?.result?.[0];
+        const ts: number[] = Array.isArray(result?.timestamp) ? result.timestamp : [];
+        const closes: (number | null)[] = result?.indicators?.quote?.[0]?.close || [];
+        const tzForDate =
+          lotteryType === 'stock_dowjones'
+            ? 'Asia/Bangkok'
+            : result?.meta?.exchangeTimezoneName || 'Asia/Bangkok';
+        const nowBangkok = getDateIsoAndMinutesInTz(Math.floor(Date.now() / 1000), 'Asia/Bangkok');
+
+        for (let i = 0; i < ts.length; i++) {
+          const price = closes[i];
+          if (typeof price !== 'number' || !Number.isFinite(price)) continue;
+          const { dateIso } = getDateIsoAndMinutesInTz(ts[i], tzForDate);
+          if (dateIso === nowBangkok.dateIso && nowBangkok.minutesOfDay < meta.drawTimeMinutes + 10) {
+            continue;
+          }
+          // Skip dates already filled with accurate intraday bar
+          if (items.some((x) => x.dateIso === dateIso)) continue;
+          const parsed = extractStock4DFromPrice(price);
+          if (!parsed) continue;
+          const norm = parseThaiOrIsoDate(lotteryType, undefined, dateIso, 0);
+          items.push({
+            drawDate: norm.drawDate,
+            dateIso: norm.dateIso,
+            dayOfWeek: norm.dayOfWeek,
+            rawPrize: parsed.rawPrize,
+            number4D: parsed.number4D
+          });
+        }
+      }
+    } catch {
+      // Return whatever bars succeeded
+    }
+  }
+
+  return {
+    items: dedupeAndSortDesc(items).slice(0, count),
+    sources
+  };
+}
+
 export async function fetchDirectOfficialDraws(
   lotteryType: Lottery4DType,
   count = 20
 ): Promise<DirectLotteryFetchResult> {
+  if (LOTTERY_4D_META_MAP[lotteryType]?.category === 'stock') {
+    return fetchStockDirectDraws(lotteryType, Math.max(count, 60));
+  }
   switch (lotteryType) {
     case 'lao':
       return fetchLaoDirectDraws(count);

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Header, AppTab } from './components/Header';
 import { DashboardView } from './components/DashboardView';
 import { DataInputView } from './components/DataInputView';
@@ -19,7 +19,7 @@ import {
 import { AIPrediction4DResult, Lottery4DType, LotteryDraw4D } from './types/lottery';
 
 const LOCAL_DRAWS_STORAGE_KEY = 'ai_4d_draws_store_v2';
-const ALL_LOTTERY_KEYS: Lottery4DType[] = ['lao', 'malay', 'vietnam', 'thai', 'baac', 'gsb'];
+const ALL_LOTTERY_KEYS: Lottery4DType[] = LOTTERY_4D_LIST.map((m) => m.id);
 
 function readLocalDrawsBackup(): Partial<Record<Lottery4DType, LotteryDraw4D[]>> {
   try {
@@ -188,34 +188,45 @@ export default function App() {
     setRecalcVersion((v) => v + 1);
   }, [syncAllLotteriesFromServer]);
 
+  const predCacheRef = useRef<
+    Partial<Record<Lottery4DType, { drawsRef: LotteryDraw4D[]; recalc: number; tick: number; pred: AIPrediction4DResult }>>
+  >({});
+
   const allPredictions = useMemo<Record<Lottery4DType, AIPrediction4DResult>>(() => {
-    return {
-      lao:
-        lotteryType === 'lao'
-          ? prediction
-          : build4DPredictionSummary(drawsStore.lao, 'lao', getNextDrawInfo4D('lao')),
-      malay:
-        lotteryType === 'malay'
-          ? prediction
-          : build4DPredictionSummary(drawsStore.malay, 'malay', getNextDrawInfo4D('malay')),
-      vietnam:
-        lotteryType === 'vietnam'
-          ? prediction
-          : build4DPredictionSummary(drawsStore.vietnam, 'vietnam', getNextDrawInfo4D('vietnam')),
-      thai:
-        lotteryType === 'thai'
-          ? prediction
-          : build4DPredictionSummary(drawsStore.thai, 'thai', getNextDrawInfo4D('thai')),
-      baac:
-        lotteryType === 'baac'
-          ? prediction
-          : build4DPredictionSummary(drawsStore.baac, 'baac', getNextDrawInfo4D('baac')),
-      gsb:
-        lotteryType === 'gsb'
-          ? prediction
-          : build4DPredictionSummary(drawsStore.gsb, 'gsb', getNextDrawInfo4D('gsb'))
-    };
-  }, [lotteryType, prediction, drawsStore]);
+    const out = {} as Record<Lottery4DType, AIPrediction4DResult>;
+    for (const key of ALL_LOTTERY_KEYS) {
+      if (key === lotteryType) {
+        out[key] = prediction;
+        predCacheRef.current[key] = {
+          drawsRef: drawsStore[key],
+          recalc: recalcVersion,
+          tick: clockMinuteTick,
+          pred: prediction
+        };
+        continue;
+      }
+      const cached = predCacheRef.current[key];
+      const draws = drawsStore[key];
+      if (
+        cached &&
+        cached.drawsRef === draws &&
+        cached.recalc === recalcVersion &&
+        cached.tick === clockMinuteTick
+      ) {
+        out[key] = cached.pred;
+      } else {
+        const computed = build4DPredictionSummary(draws, key, getNextDrawInfo4D(key));
+        predCacheRef.current[key] = {
+          drawsRef: draws,
+          recalc: recalcVersion,
+          tick: clockMinuteTick,
+          pred: computed
+        };
+        out[key] = computed;
+      }
+    }
+    return out;
+  }, [lotteryType, prediction, drawsStore, recalcVersion, clockMinuteTick]);
 
   const handleDrawsUpdated = (nextDraws: LotteryDraw4D[]) => {
     setDrawsStore((prev) => {
@@ -273,20 +284,30 @@ export default function App() {
                   ? 'bg-emerald-500 text-slate-950 font-semibold'
                   : item.accentColor === 'sky'
                     ? 'bg-sky-500 text-slate-950 font-semibold'
-                    : item.accentColor === 'rose'
-                      ? 'bg-rose-500 text-white font-semibold'
-                      : item.accentColor === 'teal'
-                        ? 'bg-teal-400 text-slate-950 font-semibold'
-                        : item.accentColor === 'pink'
-                          ? 'bg-pink-400 text-slate-950 font-semibold'
-                          : 'bg-amber-500 text-slate-950 font-semibold';
+                  : item.accentColor === 'rose'
+                    ? 'bg-rose-500 text-white font-semibold'
+                    : item.accentColor === 'teal'
+                      ? 'bg-teal-400 text-slate-950 font-semibold'
+                      : item.accentColor === 'pink'
+                        ? 'bg-pink-400 text-slate-950 font-semibold'
+                        : item.accentColor === 'indigo'
+                          ? 'bg-indigo-500 text-white font-semibold'
+                          : item.accentColor === 'cyan'
+                            ? 'bg-cyan-400 text-slate-950 font-semibold'
+                            : item.accentColor === 'violet'
+                              ? 'bg-violet-500 text-white font-semibold'
+                              : item.accentColor === 'orange'
+                                ? 'bg-orange-500 text-slate-950 font-semibold'
+                                : item.accentColor === 'lime'
+                                  ? 'bg-lime-400 text-slate-950 font-semibold'
+                                  : 'bg-amber-500 text-slate-950 font-semibold';
 
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => setLotteryType(item.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`px-2.5 py-1.5 rounded-lg text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     isSelected
                       ? activeClass
                       : 'text-slate-300 hover:text-white hover:bg-slate-800/70 font-medium'

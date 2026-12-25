@@ -1,4 +1,21 @@
-export type Lottery4DType = 'lao' | 'malay' | 'vietnam' | 'thai' | 'baac' | 'gsb';
+export type StockLotteryType =
+  | 'stock_nikkei_am'
+  | 'stock_china_am'
+  | 'stock_hsi_am'
+  | 'stock_taiwan'
+  | 'stock_nikkei_pm'
+  | 'stock_korea'
+  | 'stock_china_pm'
+  | 'stock_hsi_pm'
+  | 'stock_singapore'
+  | 'stock_thai_pm'
+  | 'stock_india'
+  | 'stock_egypt'
+  | 'stock_uk'
+  | 'stock_germany'
+  | 'stock_dowjones';
+
+export type Lottery4DType = 'lao' | 'malay' | 'vietnam' | 'thai' | 'baac' | 'gsb' | StockLotteryType;
 export type LotteryType = Lottery4DType;
 
 export type DrawImportSource =
@@ -13,7 +30,10 @@ export interface Lottery4DMeta {
   id: Lottery4DType;
   name: string;
   shortName: string;
-  countryCode: 'LA' | 'MY' | 'VN' | 'TH';
+  category?: 'lottery' | 'stock';
+  stockSymbol?: string;
+  stockSession?: 'morning' | 'afternoon' | 'close';
+  countryCode: 'LA' | 'MY' | 'VN' | 'TH' | 'JP' | 'CN' | 'HK' | 'TW' | 'KR' | 'SG' | 'IN' | 'EG' | 'GB' | 'DE' | 'US';
   countryName: string;
   strategyMode: '4d' | 'win4_3d';
   scheduleLabel: string;
@@ -26,7 +46,7 @@ export interface Lottery4DMeta {
   defaultDaysBeforeDraw: number; // 0 = draw day, 1 = 1 day before draw (e.g. Thai, BAAC, GSB)
   strictParsingRule: string;
   searchQueryHint: string;
-  accentColor: 'emerald' | 'sky' | 'rose' | 'amber' | 'teal' | 'pink';
+  accentColor: 'emerald' | 'sky' | 'rose' | 'amber' | 'teal' | 'pink' | 'indigo' | 'cyan' | 'violet' | 'orange' | 'lime';
 }
 
 export interface LotteryDraw4D {
@@ -193,14 +213,16 @@ export interface Wheeling3DBacktestSummary {
   combined3DWinRatePercent: number;
   sniper4DWinRatePercent: number;
   advantageDeltaPercent: number; // toad35WinRatePercent - sniper4DWinRatePercent
-  // New Primary Focus Metrics: 2D Focus (โต๊ด/ไม่ปักหลัก) & Win-6 (20 ชุด 3 ตัวโต๊ด & 15 คู่ 2 ตัวไม่ปักหลัก)
+  // Primary Focus Metrics: 2D Focus (โต๊ด/ไม่ปักหลัก) & Win-7 (35 ชุด 3 ตัวโต๊ด; win6* aliases kept for compat)
   focus2DHitCount?: number;
   focus2DWinRatePercent?: number;
   win6Toad20HitCount?: number;
   win6Toad20WinRatePercent?: number;
+  win7Toad35HitCount?: number;
+  win7Toad35WinRatePercent?: number;
   win6Two15HitCount?: number;
   win6Two15WinRatePercent?: number;
-  primaryCombinedHitCount?: number; // focus2D OR win6Toad20 hit
+  primaryCombinedHitCount?: number; // focus2D OR win7Toad35 hit
   primaryCombinedWinRatePercent?: number;
   // 210-Set Full vs Smart Trim Top 60 ROI comparison (1 Baht/set vs 1,000 Baht payout)
   full210HitCount: number;
@@ -262,17 +284,19 @@ export interface Focus2DAndWin6Breakdown {
   focus2DPairs: Focus2DPairItem[]; // Top 5 canonical pairs (โต๊ด 2 ตัว / กลับหน้า-หลัง)
   focus2DExpandedNumbers: string[]; // All straight + reverse numbers from Top 5 pairs (up to 10 unique 2D numbers)
   focus2DPrimary4: string[]; // Top 4 crisp 2D focus numbers
-  // วิน 6 หลัก (เน้นโต๊ด/ไม่ปักหลัก)
-  win6CoreDigits: string[]; // 6 distinct core digits sorted ascending ('0'..'9')
-  win6CoreDigitsRanked: string[]; // 6 core digits ranked highest score -> lowest
-  win6LowestStatDigit: string; // Single lowest-stat digit in Win-6 (can be trimmed for Win-5 = 10 toad sets)
+  // วิน 7 หลัก (เน้น 3 ตัวโต๊ด 35 ชุด · ฟิลด์ win6* ถูกซิงค์ให้เป็นชุดวิน 7 หลัก 35 ชุดเพื่อความเข้ากันได้)
+  win6CoreDigits: string[]; // 7 distinct core digits sorted ascending ('0'..'9')
+  win6CoreDigitsRanked: string[]; // 7 core digits ranked highest score -> lowest
+  win7CoreDigits?: string[]; // 7 distinct core digits sorted ascending ('0'..'9')
+  win7Toad35Sets?: string[]; // C(7,3) = 35 non-repeating 3-digit toad sets (เรียง 0 ไว้ท้ายเสมอ เช่น 120)
+  win6LowestStatDigit: string; // Single lowest-stat digit in Win-7 (can be trimmed for Win-6 = 20 toad sets)
   win6DigitStats: { digit: string; score: number; rank: number }[];
-  win6Toad20Sets: string[]; // C(6,3) = 20 non-repeating 3-digit toad sets (เรียง 0 ไว้ท้ายเสมอ เช่น 130)
-  win6TwoDigit15Pairs: string[]; // C(6,2) = 15 unordered 2-digit toad pairs (ไม่ปักหลัก)
-  win6TwoDigit30Perms: string[]; // P(6,2) = 30 ordered 2-digit numbers (ไม่รวมเบิ้ล)
-  win6Budget2DPairs: string[]; // Budget mode: Top 8-10 pairs (16-20 หาง) cutting lowest-stat pairs
-  win6Budget2DPerms: string[]; // Budget mode: 16-20 ordered 2-digit numbers (ไป-กลับ)
-  win6Doubles6Sets: string[]; // 6 double numbers AA from win6CoreDigits
+  win6Toad20Sets: string[]; // C(7,3) = 35 non-repeating 3-digit toad sets (เรียง 0 ไว้ท้ายเสมอ เช่น 120)
+  win6TwoDigit15Pairs: string[]; // C(7,2) = 21 unordered 2-digit toad pairs (ไม่ปักหลัก)
+  win6TwoDigit30Perms: string[]; // P(7,2) = 42 ordered 2-digit numbers (ไม่รวมเบิ้ล)
+  win6Budget2DPairs: string[]; // Budget mode: Top 8 pairs (16 หาง) cutting lowest-stat pairs
+  win6Budget2DPerms: string[]; // Budget mode: 16 ordered 2-digit numbers (ไป-กลับ)
+  win6Doubles6Sets: string[]; // double numbers AA from win7CoreDigits
   win6Top3DoubleHedge: {
     top3Digits: string[]; // Top 3 ranked digits of Win-6
     doubles2D: string[]; // 3 double numbers AA e.g. 00, 33, 11

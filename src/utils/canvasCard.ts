@@ -118,17 +118,17 @@ export function renderLotteryCardToCanvas(
 
   ctx.fillStyle = '#34d399';
   ctx.font = 'bold 28px "Prompt", sans-serif';
-  ctx.fillText('เลขวิน 6 หลัก (3 ตัวโต๊ด 20 ชุด เพียวๆ)', width / 2, w6Y + 46);
+  ctx.fillText('เลขวิน 7 หลัก (3 ตัวโต๊ด 35 ชุด เพียวๆ)', width / 2, w6Y + 46);
 
-  const win6Digits = focusW6?.win6CoreDigits || [];
-  const tileW = 128;
-  const tileGap = 18;
-  const totalWin6W = tileW * 6 + tileGap * 5;
-  const startWin6X = (width - totalWin6W) / 2;
+  const win7Digits = focusW6?.win7CoreDigits || focusW6?.win6CoreDigits || [];
+  const tileW = 112;
+  const tileGap = 14;
+  const totalWin7W = tileW * 7 + tileGap * 6;
+  const startWin7X = (width - totalWin7W) / 2;
 
-  for (let i = 0; i < 6; i++) {
-    const dg = win6Digits[i] ?? '-';
-    const tx = startWin6X + i * (tileW + tileGap);
+  for (let i = 0; i < 7; i++) {
+    const dg = win7Digits[i] ?? '-';
+    const tx = startWin7X + i * (tileW + tileGap);
     const ty = w6Y + 68;
 
     const tileGrad = ctx.createLinearGradient(tx, ty, tx + tileW, ty + 124);
@@ -137,15 +137,15 @@ export function renderLotteryCardToCanvas(
 
     ctx.fillStyle = tileGrad;
     ctx.beginPath();
-    ctx.roundRect(tx, ty, tileW, 124, 18);
+    ctx.roundRect(tx, ty, tileW, 124, 16);
     ctx.fill();
 
     ctx.fillStyle = '#020617';
-    ctx.font = 'bold 64px "JetBrains Mono", "Prompt", monospace';
-    ctx.fillText(dg, tx + tileW / 2, ty + 84);
+    ctx.font = 'bold 60px "JetBrains Mono", "Prompt", monospace';
+    ctx.fillText(dg, tx + tileW / 2, ty + 82);
   }
 
-  // 3. กล่องตาราง 3 ตัวโต๊ด 20 ชุด (5×4 · เรียงเลข 0 ไว้ท้ายเสมอ)
+  // 3. กล่องตาราง 3 ตัวโต๊ด 35 ชุด (7×5 · เรียงเลข 0 ไว้ท้ายเสมอ)
   const p5Y = 556;
   ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
   ctx.strokeStyle = '#facc15';
@@ -156,18 +156,20 @@ export function renderLotteryCardToCanvas(
   ctx.stroke();
 
   const w3Bt = prediction.wheeling3DBacktest;
-  const toadPctText = w3Bt ? ` · สถิติ ${w3Bt.totalEvaluated} งวด: ${w3Bt.win6Toad20WinRatePercent ?? 0}%` : '';
+  const toadPctText = w3Bt
+    ? ` · สถิติ ${w3Bt.totalEvaluated} งวด: ${w3Bt.win7Toad35WinRatePercent ?? w3Bt.win6Toad20WinRatePercent ?? 0}%`
+    : '';
   ctx.fillStyle = '#fde047';
   ctx.font = 'bold 26px "Prompt", sans-serif';
-  ctx.fillText(`3 ตัวโต๊ด 20 ชุด (เรียงเลข 0 ท้าย)${toadPctText}`, width / 2, p5Y + 46);
+  ctx.fillText(`3 ตัวโต๊ด 35 ชุด (เรียงเลข 0 ท้าย)${toadPctText}`, width / 2, p5Y + 46);
 
-  const toad20 = focusW6?.win6Toad20Sets || [];
-  const cols = 5;
-  const rows = 4;
-  const cellW = 164;
-  const cellH = 62;
-  const cellGapX = 14;
-  const cellGapY = 14;
+  const toad35 = focusW6?.win7Toad35Sets || focusW6?.win6Toad20Sets || [];
+  const cols = 7;
+  const rows = 5;
+  const cellW = 114;
+  const cellH = 48;
+  const cellGapX = 12;
+  const cellGapY = 12;
   const gridTotalW = cols * cellW + (cols - 1) * cellGapX;
   const startGridX = (width - gridTotalW) / 2;
   const startGridY = p5Y + 68;
@@ -175,7 +177,7 @@ export function renderLotteryCardToCanvas(
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const idx = r * cols + c;
-      const val = toad20[idx] || '---';
+      const val = toad35[idx] || '---';
       const cx = startGridX + c * (cellW + cellGapX);
       const cy = startGridY + r * (cellH + cellGapY);
 
@@ -183,13 +185,13 @@ export function renderLotteryCardToCanvas(
       ctx.strokeStyle = r === 0 ? '#facc15' : 'rgba(148, 163, 184, 0.35)';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(cx, cy, cellW, cellH, 12);
+      ctx.roundRect(cx, cy, cellW, cellH, 10);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = r === 0 ? '#fef08a' : '#f8fafc';
-      ctx.font = 'bold 34px "JetBrains Mono", "Prompt", monospace';
-      ctx.fillText(val, cx + cellW / 2, cy + 43);
+      ctx.font = 'bold 27px "JetBrains Mono", "Prompt", monospace';
+      ctx.fillText(val, cx + cellW / 2, cy + 33);
     }
   }
 
