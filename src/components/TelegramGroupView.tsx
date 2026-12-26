@@ -231,7 +231,8 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
     includeBackups: true,
     telegramWinMode: 'win6_standard',
     budgetSetsCount: 3,
-    lotteryTypes: LOTTERY_4D_LIST.map((m) => m.id)
+    lotteryTypes: LOTTERY_4D_LIST.map((m) => m.id),
+    stockLotteriesAutoEnabledV1: true
   });
 
   const [useSimulatedMode, setUseSimulatedMode] = useState(true);
@@ -370,11 +371,35 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
         const serverHasCreds = Boolean(serverCfg?.botToken && serverCfg?.chatId);
         const localHasCreds = Boolean(localBackup?.config?.botToken || localBackup?.config?.chatId);
 
+        const stockLotteryIds: Lottery4DType[] = LOTTERY_4D_LIST.filter((m) => m.category === 'stock').map(
+          (m) => m.id
+        );
+        const resolveMigratedLotteryTypes = (
+          primary?: Partial<TelegramConfig>,
+          fallback?: Partial<TelegramConfig>
+        ): Lottery4DType[] => {
+          const baseTypes: Lottery4DType[] = Array.isArray(primary?.lotteryTypes)
+            ? primary!.lotteryTypes!
+            : Array.isArray(fallback?.lotteryTypes)
+              ? fallback!.lotteryTypes!
+              : LOTTERY_4D_LIST.map((m) => m.id);
+          if (primary?.stockLotteriesAutoEnabledV1) {
+            return baseTypes;
+          }
+          if (fallback?.stockLotteriesAutoEnabledV1 && Array.isArray(fallback?.lotteryTypes)) {
+            return fallback.lotteryTypes;
+          }
+          return Array.from(new Set<Lottery4DType>([...baseTypes, ...stockLotteryIds]));
+        };
+
         if (!serverHasCreds && localHasCreds && localBackup?.config) {
+          const migratedTypes = resolveMigratedLotteryTypes(localBackup.config, serverCfg);
           const restored: TelegramConfig = {
             ...config,
             ...(serverCfg || {}),
             ...localBackup.config,
+            lotteryTypes: migratedTypes,
+            stockLotteriesAutoEnabledV1: true,
             daysBeforeDrawByLottery: {
               ...DEFAULT_DAYS_BEFORE_BY_LOTTERY,
               ...(serverCfg?.daysBeforeDrawByLottery || {}),
@@ -413,9 +438,12 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
             timestamp: localBackup.savedAt
           });
         } else if (serverCfg) {
+          const migratedTypes = resolveMigratedLotteryTypes(serverCfg, localBackup?.config);
           const merged: TelegramConfig = {
             ...config,
             ...serverCfg,
+            lotteryTypes: migratedTypes,
+            stockLotteriesAutoEnabledV1: true,
             daysBeforeDrawByLottery: {
               ...DEFAULT_DAYS_BEFORE_BY_LOTTERY,
               ...(serverCfg.daysBeforeDrawByLottery || {})

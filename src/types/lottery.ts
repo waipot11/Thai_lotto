@@ -611,6 +611,7 @@ export interface TelegramConfig {
   telegramWinMode?: 'win5_budget' | 'win6_standard';
   budgetSetsCount?: 1 | 3 | 4 | 5 | 12; // Default 3 sets (360 Baht)
   lotteryTypes: Lottery4DType[];
+  stockLotteriesAutoEnabledV1?: boolean;
   lastNotifiedDraw?: string;
   lastNotifiedByLottery?: Partial<Record<Lottery4DType, string>>;
   lastAutoFetchedByLottery?: Partial<Record<Lottery4DType, string>>;

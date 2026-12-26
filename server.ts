@@ -97,6 +97,7 @@ let telegramConfig: TelegramConfig = {
   telegramWinMode: 'win6_standard',
   budgetSetsCount: 3,
   lotteryTypes: LOTTERY_4D_LIST.map((m) => m.id),
+  stockLotteriesAutoEnabledV1: true,
   lastNotifiedDraw: '',
   lastNotifiedByLottery: {},
   lastAutoFetchedByLottery: {},
@@ -148,6 +149,9 @@ function getKvConfig(): { url: string; token: string } | null {
   return { url, token };
 }
 
+const ALL_STOCK_LOTTERY_IDS: Lottery4DType[] = LOTTERY_4D_LIST.filter((m) => m.category === 'stock').map((m) => m.id);
+let needsPostHydrationSave = false;
+
 function applyParsedStore(parsed: any) {
   if (!parsed || typeof parsed !== 'object') return;
   if (parsed.drawsStore && typeof parsed.drawsStore === 'object') {
@@ -159,24 +163,41 @@ function applyParsedStore(parsed: any) {
     }
   }
   if (parsed.telegramConfig && typeof parsed.telegramConfig === 'object') {
+    const incomingCfg = parsed.telegramConfig;
+    const rawTypes: Lottery4DType[] = Array.isArray(incomingCfg.lotteryTypes)
+      ? incomingCfg.lotteryTypes
+      : LOTTERY_4D_LIST.map((m) => m.id);
+    const shouldMigrateStocks = !incomingCfg.stockLotteriesAutoEnabledV1;
+    const nextLotteryTypes = shouldMigrateStocks
+      ? Array.from(new Set<Lottery4DType>([...rawTypes, ...ALL_STOCK_LOTTERY_IDS]))
+      : rawTypes;
+    if (shouldMigrateStocks) {
+      needsPostHydrationSave = true;
+      console.log(
+        `[Store] Auto-enabled stock lotteries in Telegram config (${rawTypes.length} -> ${nextLotteryTypes.length})`
+      );
+    }
+
     telegramConfig = {
       ...telegramConfig,
-      ...parsed.telegramConfig,
+      ...incomingCfg,
+      lotteryTypes: nextLotteryTypes,
+      stockLotteriesAutoEnabledV1: true,
       daysBeforeDrawByLottery: {
         ...DEFAULT_DAYS_BEFORE_BY_LOTTERY,
-        ...(parsed.telegramConfig.daysBeforeDrawByLottery || {})
+        ...(incomingCfg.daysBeforeDrawByLottery || {})
       },
       minutesBeforeDrawByLottery: {
         ...DEFAULT_MINUTES_BEFORE_BY_LOTTERY,
-        ...(parsed.telegramConfig.minutesBeforeDrawByLottery || {})
+        ...(incomingCfg.minutesBeforeDrawByLottery || {})
       },
       notifyTimeByLottery: {
         ...DEFAULT_NOTIFY_TIME_BY_LOTTERY,
-        ...(parsed.telegramConfig.notifyTimeByLottery || {})
+        ...(incomingCfg.notifyTimeByLottery || {})
       },
       scheduleTypeByLottery: {
         ...DEFAULT_SCHEDULE_TYPE_BY_LOTTERY,
-        ...(parsed.telegramConfig.scheduleTypeByLottery || {})
+        ...(incomingCfg.scheduleTypeByLottery || {})
       }
     };
   }
@@ -274,6 +295,11 @@ async function loadCloudPersistenceStores(): Promise<void> {
   } else if (kvPayload) {
     applyParsedStore(kvPayload);
     console.log('[Store] Hydrated 4D store from Remote KV');
+  }
+
+  if (needsPostHydrationSave) {
+    needsPostHydrationSave = false;
+    await savePersistedStore();
   }
 }
 
@@ -1458,9 +1484,13 @@ async function dispatchTelegramMessage(params: {
   return { mode: 'simulated-successful', log: simLog, chunkCount: chunks.length };
 }
 
-app.get('/api/telegram/config', (req: Request, res: Response) => {
+app.get('/api/telegram/config', async (req: Request, res: Response) => {
   if (req.query.ping === '1') {
     return res.json({ ok: true });
+  }
+  if (needsPostHydrationSave) {
+    needsPostHydrationSave = false;
+    await savePersistedStore();
   }
   res.json({
     success: true,
