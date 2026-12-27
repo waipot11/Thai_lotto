@@ -1,12 +1,16 @@
 import React, { useMemo, useState } from 'react';
 import {
+  DEFAULT_WIN7_WEIGHTS,
   LOTTERY_4D_META_MAP,
+  autoTuneMarketWeights,
   evaluateMultiRegimeBacktest
 } from '../data/lottery4DDatabase';
 import {
+  AutoTuneResult,
   Backtest4DAuditRow,
   Lottery4DType,
-  LotteryDraw4D
+  LotteryDraw4D,
+  Win7EngineOptions
 } from '../types/lottery';
 import {
   Activity,
@@ -25,6 +29,8 @@ interface BacktestingViewProps {
   draws: LotteryDraw4D[];
   lotteryType: Lottery4DType;
   recalcVersion?: number;
+  win7Options?: Win7EngineOptions;
+  onUpdateWin7Options?: (opts: Win7EngineOptions) => void;
   onRecalculateAll?: () => Promise<void> | void;
   onNavigateToIngest?: () => void;
 }
@@ -35,23 +41,72 @@ export const BacktestingView: React.FC<BacktestingViewProps> = ({
   draws,
   lotteryType,
   recalcVersion = 0,
+  win7Options,
+  onUpdateWin7Options,
   onRecalculateAll,
   onNavigateToIngest
 }) => {
   const meta = LOTTERY_4D_META_MAP[lotteryType];
   const [windowSize, setWindowSize] = useState<number>(200);
+  const [payoutInput, setPayoutInput] = useState<number>(win7Options?.toadPayoutRate ?? 150);
   const [filterMode, setFilterMode] = useState<AuditFilter>('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [localRecalcSeed, setLocalRecalcSeed] = useState(0);
   const [isRecalculating, setIsRecalculating] = useState(false);
   const [recalcDoneText, setRecalcDoneText] = useState<string | null>(null);
+  const [isAutoTuning, setIsAutoTuning] = useState(false);
+  const [tuneResult, setTuneResult] = useState<AutoTuneResult | null>(null);
 
-  const report = useMemo(
-    () => evaluateMultiRegimeBacktest(draws, lotteryType, windowSize),
-    [draws, lotteryType, windowSize, recalcVersion, localRecalcSeed]
+  const effectiveWin7Options = useMemo<Win7EngineOptions>(
+    () => ({
+      ...win7Options,
+      toadPayoutRate: Math.max(1, Number(payoutInput) || 150)
+    }),
+    [win7Options, payoutInput]
   );
 
+  const report = useMemo(
+    () => evaluateMultiRegimeBacktest(draws, lotteryType, windowSize, effectiveWin7Options),
+    [draws, lotteryType, windowSize, effectiveWin7Options, recalcVersion, localRecalcSeed]
+  );
+
+  const win7Bt = report.win7Backtest;
   const cb = report.circuitBreaker;
+
+  const handleRunAutoTune = () => {
+    setIsAutoTuning(true);
+    setTuneResult(null);
+    window.setTimeout(() => {
+      try {
+        const res = autoTuneMarketWeights(draws, lotteryType, windowSize, effectiveWin7Options);
+        setTuneResult(res);
+      } finally {
+        setIsAutoTuning(false);
+      }
+    }, 10);
+  };
+
+  const handleApplyTunedWeights = () => {
+    if (!tuneResult) return;
+    onUpdateWin7Options?.({
+      ...effectiveWin7Options,
+      weights: tuneResult.tunedWeights
+    });
+    setLocalRecalcSeed((s) => s + 1);
+    setRecalcDoneText(
+      `บันทึกค่าน้ำหนัก Auto-Tune สำหรับ ${meta.shortName} เรียบร้อยแล้ว (กำไรสุทธิเพิ่ม ${tuneResult.profitDeltaBaht >= 0 ? '+' : ''}${tuneResult.profitDeltaBaht.toLocaleString()} บ.)`
+    );
+    setTimeout(() => setRecalcDoneText(null), 5000);
+  };
+
+  const handleResetDefaultWeights = () => {
+    onUpdateWin7Options?.({
+      ...effectiveWin7Options,
+      weights: { ...DEFAULT_WIN7_WEIGHTS }
+    });
+    setTuneResult(null);
+    setLocalRecalcSeed((s) => s + 1);
+  };
 
   const handleRecalcClick = async () => {
     setIsRecalculating(true);
@@ -260,6 +315,204 @@ export const BacktestingView: React.FC<BacktestingViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Win-7 3-Digit Toad (35 sets) 200-Draw Controls + Zone Accuracy Table + Auto-Tune */}
+      {win7Bt && (
+        <div className="rounded-2xl bg-slate-900/85 border border-slate-800 p-5 sm:p-6 space-y-5">
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+            <div className="space-y-1">
+              <div className="text-xs font-semibold text-emerald-400">
+                Strict No-Lookahead Walk-Forward · วิน 7 หลัก 3 ตัวโต๊ด 35 ชุด (ทุน 35 บ./รอบ)
+              </div>
+              <h2 className="text-lg sm:text-xl font-bold text-white">
+                เปรียบเทียบความแม่นยำรายโซน ({win7Bt.totalEvaluated} งวดล่าสุด) &amp; Auto-Tune Market Weights
+              </h2>
+              <p className="text-xs text-slate-400">
+                คำนวณงวดที่ t จากผลรางวัล 0..t-1 เท่านั้น · ข้ามการลงทุนในโซนเหลือง/แดง · ปลดล็อก Circuit Breaker ด้วย Shadow Simulation
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <label className="flex items-center gap-2 bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-slate-300">
+                <span>อัตราจ่ายโต๊ด:</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={1000}
+                  value={payoutInput}
+                  onChange={(e) => {
+                    const v = Math.max(1, Number(e.target.value) || 120);
+                    setPayoutInput(v);
+                    onUpdateWin7Options?.({ ...effectiveWin7Options, toadPayoutRate: v });
+                  }}
+                  className="w-16 bg-slate-900 border border-slate-700 rounded-md px-2 py-0.5 text-white font-mono text-right focus:outline-none focus:border-amber-400"
+                />
+                <span>บ.</span>
+              </label>
+              {[120, 150].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => {
+                    setPayoutInput(preset);
+                    onUpdateWin7Options?.({ ...effectiveWin7Options, toadPayoutRate: preset });
+                  }}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold cursor-pointer ${
+                    payoutInput === preset
+                      ? 'bg-amber-500 text-slate-950'
+                      : 'bg-slate-800 text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {preset} บ.
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={handleRunAutoTune}
+                disabled={isAutoTuning}
+                className="px-3.5 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              >
+                <Activity className={`w-3.5 h-3.5 ${isAutoTuning ? 'animate-spin' : ''}`} />
+                <span>{isAutoTuning ? 'กำลังจูน...' : 'Auto-Tune Market Weights'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* KPI Strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 tabular-nums">
+            <div className="rounded-xl bg-emerald-950/30 border border-emerald-500/35 p-3.5">
+              <div className="text-[11px] text-emerald-300">กำไรสุทธิโซนเขียว (PLAY)</div>
+              <div className={`text-xl font-extrabold font-mono mt-0.5 ${win7Bt.greenNetProfitBaht >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
+                {win7Bt.greenNetProfitBaht >= 0 ? '+' : ''}{win7Bt.greenNetProfitBaht.toLocaleString()} บ.
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5">
+                ROI {win7Bt.greenRoiPercent}% · เล่น {win7Bt.greenRounds} รอบ
+              </div>
+            </div>
+            <div className="rounded-xl bg-sky-950/30 border border-sky-500/35 p-3.5">
+              <div className="text-[11px] text-sky-300">ประหยัดทุนขาดทุน (vs เล่นทุกงวด)</div>
+              <div className={`text-xl font-extrabold font-mono mt-0.5 ${win7Bt.savedLossBaht >= 0 ? 'text-sky-300' : 'text-rose-300'}`}>
+                {win7Bt.savedLossBaht >= 0 ? '+' : ''}{win7Bt.savedLossBaht.toLocaleString()} บ.
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5">
+                เล่นทุกงวด {win7Bt.allRoundsNetProfitBaht.toLocaleString()} บ.
+              </div>
+            </div>
+            <div className="rounded-xl bg-rose-950/25 border border-rose-500/35 p-3.5">
+              <div className="text-[11px] text-rose-300">Circuit Breaker (2/2 รอบ)</div>
+              <div className="text-xl font-extrabold font-mono text-white mt-0.5">
+                {win7Bt.circuitBreakerTriggers} ครั้ง
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5">
+                ปลดล็อก Shadow {win7Bt.shadowUnlocks} ครั้ง
+              </div>
+            </div>
+            <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+              <div className="text-[11px] text-slate-400">ค่าน้ำหนักที่ใช้งานปัจจุบัน</div>
+              <div className="text-xs font-mono text-amber-300 font-bold mt-1 leading-relaxed">
+                W1:{(win7Bt.weightsUsed.w1Momentum * 100).toFixed(0)} · W2:{(win7Bt.weightsUsed.w2GapReversion * 100).toFixed(0)} · W3:{(win7Bt.weightsUsed.w3MarkovCoOccur * 100).toFixed(0)} · W4:{(win7Bt.weightsUsed.w4DayOfWeek * 100).toFixed(0)}
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5">
+                ตัดร้อน3 -{win7Bt.weightsUsed.overheatedPenalty} · เกณฑ์เหลือง {win7Bt.weightsUsed.yellowAvgScoreThreshold}
+              </div>
+            </div>
+          </div>
+
+          {/* Zone Accuracy Comparison Table */}
+          <div className="overflow-x-auto rounded-xl border border-slate-800">
+            <table className="w-full text-xs text-left tabular-nums">
+              <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th className="py-2.5 px-3 font-semibold">โซนความเสี่ยง</th>
+                  <th className="py-2.5 px-3 text-right font-semibold">จำนวนรอบ</th>
+                  <th className="py-2.5 px-3 text-right font-semibold">ลงเงินจริง</th>
+                  <th className="py-2.5 px-3 text-right font-semibold">เข้าเป้าโต๊ด</th>
+                  <th className="py-2.5 px-3 text-right font-semibold">ความแม่นยำ</th>
+                  <th className="py-2.5 px-3 text-right font-semibold">ทุนรวม</th>
+                  <th className="py-2.5 px-3 text-right font-semibold">ผลตอบแทน</th>
+                  <th className="py-2.5 px-3 text-right font-semibold">กำไร/ขาดทุนสุทธิ</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/80 font-mono">
+                {win7Bt.zoneBreakdown.map((row) => (
+                  <tr
+                    key={row.zone}
+                    className={
+                      row.zone === 'green'
+                        ? 'bg-emerald-950/20 text-emerald-100'
+                        : row.zone === 'yellow'
+                          ? 'bg-amber-950/15 text-amber-100'
+                          : row.zone === 'red'
+                            ? 'bg-rose-950/15 text-rose-100'
+                            : 'bg-slate-950/40 text-slate-200 font-semibold'
+                    }
+                  >
+                    <td className="py-2.5 px-3 font-sans font-semibold whitespace-nowrap">{row.label}</td>
+                    <td className="py-2.5 px-3 text-right">{row.roundsCount}</td>
+                    <td className="py-2.5 px-3 text-right">{row.playedCount}</td>
+                    <td className="py-2.5 px-3 text-right">{row.hitCount}</td>
+                    <td className="py-2.5 px-3 text-right font-bold">{row.hitRatePercent}%</td>
+                    <td className="py-2.5 px-3 text-right">{row.stakeBaht.toLocaleString()} บ.</td>
+                    <td className="py-2.5 px-3 text-right">{row.payoutBaht.toLocaleString()} บ.</td>
+                    <td
+                      className={`py-2.5 px-3 text-right font-bold ${
+                        row.netProfitBaht > 0
+                          ? 'text-emerald-300'
+                          : row.netProfitBaht < 0
+                            ? 'text-rose-300'
+                            : 'text-slate-400'
+                      }`}
+                    >
+                      {row.netProfitBaht > 0 ? '+' : ''}{row.netProfitBaht.toLocaleString()} บ. ({row.roiPercent}%)
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Auto-Tune Result Box */}
+          {tuneResult && (
+            <div className="rounded-xl bg-indigo-950/35 border border-indigo-500/50 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="space-y-1 text-xs">
+                <div className="font-bold text-indigo-200">
+                  ผลลัพธ์ Auto-Tune ({tuneResult.candidatesTested} ชุดค่าน้ำหนัก · {meta.shortName})
+                </div>
+                <div className="text-slate-300 font-mono tabular-nums">
+                  เดิม: {tuneResult.baselineNetProfitBaht >= 0 ? '+' : ''}{tuneResult.baselineNetProfitBaht.toLocaleString()} บ. ({tuneResult.baselineGreenHitRate}% / {tuneResult.baselineGreenRounds} รอบ)
+                  {'  →  '}
+                  <strong className="text-emerald-300">
+                    ใหม่: {tuneResult.tunedNetProfitBaht >= 0 ? '+' : ''}{tuneResult.tunedNetProfitBaht.toLocaleString()} บ. ({tuneResult.tunedGreenHitRate}% / {tuneResult.tunedGreenRounds} รอบ)
+                  </strong>
+                  {' '}
+                  <span className="text-amber-300">
+                    ({tuneResult.profitDeltaBaht >= 0 ? '+' : ''}{tuneResult.profitDeltaBaht.toLocaleString()} บ.)
+                  </span>
+                </div>
+                <div className="text-[11px] font-mono text-indigo-300/90">
+                  ชุดแนะนำ: W1={Math.round(tuneResult.tunedWeights.w1Momentum * 100)}% · W2={Math.round(tuneResult.tunedWeights.w2GapReversion * 100)}% · W3={Math.round(tuneResult.tunedWeights.w3MarkovCoOccur * 100)}% · W4={Math.round(tuneResult.tunedWeights.w4DayOfWeek * 100)}% · Penalty=-{tuneResult.tunedWeights.overheatedPenalty} · YellowThr={tuneResult.tunedWeights.yellowAvgScoreThreshold}
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleApplyTunedWeights}
+                  className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold cursor-pointer whitespace-nowrap"
+                >
+                  นำค่าน้ำหนักนี้ไปใช้กับ {meta.shortName}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetDefaultWeights}
+                  className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium cursor-pointer whitespace-nowrap"
+                >
+                  คืนค่าเริ่มต้น
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* 5 Key Metrics Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 tabular-nums">

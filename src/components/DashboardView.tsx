@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AIPrediction4DResult,
+  DayOfWeekFactorMode,
   LotteryDraw4D,
   NextDrawInfo,
   PostDrawScorecard,
-  Source4DCategory
+  Source4DCategory,
+  Win7EngineOptions
 } from '../types/lottery';
 import {
   Target,
@@ -35,11 +37,14 @@ import {
 } from 'lucide-react';
 import { copyTextSafely } from '../utils/clipboard';
 import { renderLotteryCardToCanvas } from '../utils/canvasCard';
+import { formatFacebookCaptionText } from '../utils/telegramFormat';
 
 interface DashboardViewProps {
   prediction: AIPrediction4DResult;
   nextDraw: NextDrawInfo;
   totalDrawsInDb: number;
+  win7Options?: Win7EngineOptions;
+  onUpdateWin7Options?: (opts: Win7EngineOptions) => void;
   onDrawsUpdated?: (nextDraws: LotteryDraw4D[]) => void;
   onRecalculateStats?: () => Promise<void> | void;
   onNavigateToIngest: () => void;
@@ -65,6 +70,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   prediction,
   nextDraw,
   totalDrawsInDb,
+  win7Options,
+  onUpdateWin7Options,
   onDrawsUpdated,
   onRecalculateStats,
   onNavigateToIngest,
@@ -75,11 +82,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 }) => {
   const cb = prediction.circuitBreaker;
   const isRedPause = cb.status === 'red_pause';
+  const isYellowGuard = cb.status === 'yellow_nearmiss';
+  const hideNumbers = isRedPause || isYellowGuard || Boolean(cb.hideNumbers);
+  const greenMissShown = `${Math.max(2, cb.greenConsecutiveMisses ?? 2)}/2`;
+  const win7Info = prediction.win7Analysis;
   const isWin4Mode = prediction.strategyMode === 'win4_3d';
   const focusW6 = prediction.focus2DAndWin6;
   const dynTop5 = prediction.dynamicTop5Sources;
   const avoidPositions = prediction.avoidDigitsByPosition;
   const w3Bt = prediction.wheeling3DBacktest;
+  const dayOfWeekEnabled = win7Options?.dayOfWeekEnabled !== false;
+  const dayOfWeekMode: DayOfWeekFactorMode = win7Options?.dayOfWeekMode === 'traditional' ? 'traditional' : 'empirical';
 
   const [consensusTab, setConsensusTab] = useState<ConsensusSubTab>('collision');
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('top5');
@@ -180,41 +193,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         : focusW6.win6TwoDigit30Perms;
 
   const handleCopyFacebookCaption = async () => {
-    if (isRedPause) {
-      const redCaptionParts = [
-        `🔴 แจ้งเตือน${prediction.lotteryName} งวดวันที่ ${nextDraw.drawDateStr} (${nextDraw.dayOfWeek})`,
-        '━━━━━━━━━━━━━━',
-        '⛔ สถานะพอร์ต: งดลงทุนชั่วคราว (สูตรกำลังปรับฐาน)',
-        'ชุดหลักหลุดครบทั้ง 3 งวดล่าสุด ระบบซ่อนตัวเลขทั้งหมดไว้ชั่วคราว งบแนะนำ 0 บาท',
-        '━━━━━━━━━━━━━━',
-        '📌 รอจังหวะสูตรปรับฐานรอบใหม่ โปรดใช้วิจารณญาณ'
-      ];
-      await handleCopyGroup(redCaptionParts.join('\n'), setCopiedFbCaption);
-      return;
-    }
-    const toadSets = focusW6.win7Toad35Sets || focusW6.win6Toad20Sets;
-    const toadLines: string[] = [];
-    for (let i = 0; i < toadSets.length; i += 7) {
-      toadLines.push(toadSets.slice(i, i + 7).join('  '));
-    }
-    const coreDigits = focusW6.win7CoreDigits || focusW6.win6CoreDigits;
-    const isStaleLocked = prediction.isDataStale && cb.status === 'yellow_nearmiss' && cb.recommendedBudgetBaht === 0;
-    const statusLine = isStaleLocked
-      ? `🟡 สถานะพอร์ต: ล็อกสีเขียวชั่วคราว (ข้อมูลค้าง · รอซิงค์ผลล่าสุด)`
-      : cb.status === 'yellow_nearmiss'
-        ? `🟡 สถานะพอร์ต: เฝ้าระวัง ลดทุน 50% (${cb.recommendedBudgetBaht} บ.)`
-        : `🟢 สถานะพอร์ต: สีเขียว เดินหน้าตามแผน 100% (${cb.recommendedBudgetBaht} บ.)`;
-    const captionParts = [
-      `📌 ${prediction.lotteryName} งวดวันที่ ${nextDraw.drawDateStr} (${nextDraw.dayOfWeek})`,
-      statusLine,
-      '━━━━━━━━━━━━━━',
-      `🎲 วิน 7 หลัก: ${coreDigits.join(' - ')}`,
-      `⭐ 3 ตัวโต๊ด ${toadSets.length} ชุด (เรียง 0 ท้าย):`,
-      ...toadLines,
-      '━━━━━━━━━━━━━━',
-      `📋 คัดลอก ${toadSets.length} ชุด: ${toadSets.join(',')}`
-    ];
-    await handleCopyGroup(captionParts.join('\n'), setCopiedFbCaption);
+    const caption = formatFacebookCaptionText(prediction);
+    await handleCopyGroup(caption, setCopiedFbCaption);
   };
 
   const handleDownloadFacebookCard = () => {
@@ -530,34 +510,69 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* Centerpiece Grid: Left (Focus 2D + Win-6 Core) | Right (Portfolio Status 3-Draw Guard) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          {/* Left: ชุดเลขเด่น 2 ตัว & แกนวิน 6 หลัก (ซ่อนทั้งหมดเมื่อติดสถานะสีแดง) */}
+          {/* Left: ชุดวิน 7 หลัก 3 ตัวโต๊ด 35 ชุด (บังคับซ่อนทั้งหมด 100% ทั้งโซนเหลืองและโซนแดง) */}
           <div className="lg:col-span-7 bg-slate-950/70 border border-slate-800 rounded-2xl p-5 sm:p-6 flex flex-col justify-between space-y-5">
-            {isRedPause ? (
+            {hideNumbers ? (
               <div className="flex-1 flex flex-col items-center justify-center text-center py-10 px-4 space-y-4">
-                <div className="w-16 h-16 rounded-2xl bg-rose-500/20 border border-rose-500/50 flex items-center justify-center">
-                  <Ban className="w-8 h-8 text-rose-400" />
+                <div
+                  className={`w-16 h-16 rounded-2xl flex items-center justify-center border ${
+                    isRedPause
+                      ? 'bg-rose-500/20 border-rose-500/50'
+                      : 'bg-amber-500/20 border-amber-500/50'
+                  }`}
+                >
+                  {isRedPause ? (
+                    <Ban className="w-8 h-8 text-rose-400" />
+                  ) : (
+                    <AlertTriangle className="w-8 h-8 text-amber-400" />
+                  )}
                 </div>
-                <div className="space-y-1.5 max-w-md">
-                  <div className="text-xl font-extrabold text-rose-200">
-                    งดแสดงแนวทางตัวเลขสำหรับงวดนี้
+                <div className="space-y-1.5 max-w-lg">
+                  <div
+                    className={`text-xl font-extrabold ${
+                      isRedPause ? 'text-rose-200' : 'text-amber-200'
+                    }`}
+                  >
+                    {isRedPause
+                      ? `🔴 แดง • ซ่อนตัวเลขทั้งหมด 100% (${greenMissShown} งวด)`
+                      : '🟡 เหลือง • เฝ้าระวัง / ซ่อนตัวเลขทั้งหมด 100%'}
                   </div>
-                  <p className="text-sm text-rose-100/80 leading-relaxed">
-                    ชุดหลักหลุดครบทั้ง 3 งวดล่าสุด ระบบแจ้งเตือนสถานะสีแดงและซ่อนตัวเลขทั้งหมดไว้ชั่วคราว (งบแนะนำ 0 บาท) เพื่อรอจังหวะสูตรปรับฐานรอบใหม่
+                  <p
+                    className={`text-sm leading-relaxed ${
+                      isRedPause ? 'text-rose-100/85' : 'text-amber-100/85'
+                    }`}
+                  >
+                    {cb.reason}
+                  </p>
+                  <p className="text-xs text-slate-400 pt-1">
+                    {isRedPause
+                      ? 'CIRCUIT BREAKER ACTIVE: ระบบจำลองผลเบื้องหลังทุกงวด และจะปลดล็อกกลับมาทันทีเมื่อรอบจำลองเข้าเป้า 3 ตัวโต๊ดอย่างน้อย 1 รอบ'
+                      : 'ระบบบังคับซ่อนทั้งเลข 7 หลักและชุด 35 ตัวโต๊ดเหมือนโซนแดง เพื่อป้องกันการลงทุนในรอบความเสี่ยงสูง (งบแนะนำ 0 บาท)'}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
                   <button
                     type="button"
                     onClick={handleDownloadFacebookCard}
-                    className="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      isRedPause
+                        ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                        : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                    }`}
                   >
                     {downloadedFbCard ? <Check className="w-3.5 h-3.5" /> : <ImageIcon className="w-3.5 h-3.5" />}
-                    <span>{downloadedFbCard ? 'ดาวน์โหลดการ์ดแจ้งเตือนแล้ว!' : 'ดาวน์โหลดการ์ดแจ้งเตือนสีแดง'}</span>
+                    <span>
+                      {downloadedFbCard
+                        ? 'ดาวน์โหลดการ์ดแจ้งเตือนแล้ว!'
+                        : isRedPause
+                          ? 'ดาวน์โหลดการ์ดแจ้งเตือนสีแดง'
+                          : 'ดาวน์โหลดการ์ดแจ้งเตือนสีเหลือง'}
+                    </span>
                   </button>
                   <button
                     type="button"
                     onClick={handleCopyFacebookCaption}
-                    className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-rose-200 flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     {copiedFbCaption ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
                     <span>{copiedFbCaption ? 'คัดลอกแจ้งเตือนแล้ว!' : 'คัดลอกข้อความแจ้งเตือน'}</span>
@@ -570,16 +585,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-sm font-semibold text-emerald-300">
                   <Target className="w-4 h-4 shrink-0" />
-                  <span>วิน 7 หลัก · 3 ตัวโต๊ด 35 ชุด (เพียวๆ · ตรงกับ Telegram)</span>
+                  <span>
+                    🟢 เขียวพร้อมลุย (มั่นใจ {cb.confidencePercent ?? win7Info?.confidencePercent ?? 0}%) · วิน 7 หลัก 3 ตัวโต๊ด 35 ชุด
+                  </span>
                 </div>
-                <span className="text-xs font-mono text-slate-400">
-                  5 ออกบ่อย 5 งวด + 2 ค้างนาน 10 งวด
-                </span>
+                {win7Info && (
+                  <span className="text-xs font-mono text-slate-400">
+                    ตัด 3 ตัวดับ: <strong className="text-rose-300">{win7Info.eliminated3Digits.join(' · ')}</strong>
+                  </span>
+                )}
               </div>
 
               {/* 7 Golden Win-7 Digits */}
               <div className="grid grid-cols-7 gap-1.5 sm:gap-2.5 font-mono tabular-nums">
-                {(focusW6.win7CoreDigits || focusW6.win6CoreDigits).map((dg) => (
+                {(win7Info?.win7Digits || focusW6.win7CoreDigits || focusW6.win6CoreDigits).map((dg) => (
                   <div
                     key={`hero-w7-${dg}`}
                     className="h-12 sm:h-16 rounded-xl flex items-center justify-center text-xl sm:text-3xl font-extrabold bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 border border-amber-300 shadow-sm"
@@ -596,11 +615,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <span className="font-semibold text-amber-300">
                   3 ตัวโต๊ด 35 ชุด (เรียงเลข 0 ไว้ตำแหน่งสุดท้ายเสมอ)
                 </span>
-                {w3Bt && (
+                {prediction.win7Backtest && (
                   <span className="font-mono text-slate-300 tabular-nums">
-                    สถิติ {w3Bt.totalEvaluated} งวด:{' '}
+                    รอบเขียว ({prediction.win7Backtest.greenRounds}/{prediction.win7Backtest.totalEvaluated} งวด):{' '}
                     <strong className="text-emerald-300">
-                      {w3Bt.win7Toad35WinRatePercent ?? w3Bt.win6Toad20WinRatePercent ?? 0}%
+                      {prediction.win7Backtest.greenHitRatePercent}%
                     </strong>
                   </span>
                 )}
@@ -673,7 +692,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   {cbVisual.icon}
                   <div className="space-y-1 min-w-0">
                     <div className={`text-xs font-semibold ${cbVisual.label}`}>
-                      สถานะพอร์ต (เขียว: เข้า 2/3, รอบก่อนเข้า &amp; 7 งวด ≥3 · เหลือง: ลดทุน 50% · แดง: ซ่อนเลข)
+                      สถานะ 3 โซน (เขียว: PLAY · เหลือง/แดง: ซ่อนตัวเลข 100% · CB {cb.greenConsecutiveMisses ?? 0}/2)
                     </div>
                     <div className={`text-base font-extrabold ${cbVisual.title}`}>
                       {cb.statusTitle}
@@ -688,9 +707,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {/* 3 Recent Draws Visual Strip */}
               <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
                 <div className="flex items-center justify-between text-[11px] text-slate-300">
-                  <span>ผล 3 งวดล่าสุด (ใหม่ → เก่า)</span>
+                  <span>ผล 3 งวดล่าสุด (ใหม่ → เก่า) · เบิ้ล/หาม {cb.doubleCountLast10 ?? 0}/10</span>
                   <span className="font-mono tabular-nums font-semibold">
-                    หลุดต่อเนื่อง {cb.consecutiveMisses} งวด
+                    CB รอบเขียว {cb.greenConsecutiveMisses ?? 0}/2 งวด
                   </span>
                 </div>
                 <div className="grid grid-cols-3 gap-2 font-mono tabular-nums text-xs">
@@ -820,7 +839,108 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </span>
         </button>
 
-        {showExtraDetails && (
+        {/* Compact 3-Digit Elimination Engine & Day-of-Week Factor Toggle */}
+        {win7Info && (
+          <div className="rounded-2xl bg-slate-950/75 border border-slate-800 p-4 sm:p-5 space-y-3.5">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <div className="text-xs font-semibold text-indigo-300">
+                  3-Digit Elimination Engine · วิเคราะห์จาก 3 ตัวบนย้อนหลัง {win7Info.drawsAnalyzed} งวด (สูงสุด 500)
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-300 font-mono tabular-nums">
+                  <span>W1 Momentum: {(win7Info.effectiveWeights.w1Momentum * 100).toFixed(0)}%</span>
+                  <span>W2 Gap: {(win7Info.effectiveWeights.w2GapReversion * 100).toFixed(0)}%</span>
+                  <span>W3 Markov: {(win7Info.effectiveWeights.w3MarkovCoOccur * 100).toFixed(0)}%</span>
+                  <span>W4 กำลังวัน: {(win7Info.effectiveWeights.w4DayOfWeek * 100).toFixed(0)}%</span>
+                  <span className={win7Info.isDoubleGuardActive ? 'text-amber-300 font-bold' : 'text-emerald-300'}>
+                    เบิ้ล/หาม 10 งวดล่าสุด: {win7Info.doubleCountLast10}/{win7Info.doubleDrawsLast10Total}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0 text-xs">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateWin7Options?.({
+                      ...win7Options,
+                      dayOfWeekEnabled: !dayOfWeekEnabled
+                    })
+                  }
+                  className={`px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer ${
+                    dayOfWeekEnabled
+                      ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                      : 'bg-slate-900 border-slate-700 text-slate-400'
+                  }`}
+                >
+                  W4 กำลังวัน: {dayOfWeekEnabled ? 'เปิด' : 'ปิด'}
+                </button>
+                {dayOfWeekEnabled && (
+                  <div className="inline-flex rounded-lg bg-slate-900 border border-slate-800 p-0.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateWin7Options?.({
+                          ...win7Options,
+                          dayOfWeekEnabled: true,
+                          dayOfWeekMode: 'empirical'
+                        })
+                      }
+                      className={`px-2.5 py-1 rounded-md font-medium cursor-pointer transition-colors ${
+                        dayOfWeekMode === 'empirical'
+                          ? 'bg-indigo-500 text-white font-semibold'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      สถิติจริง
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateWin7Options?.({
+                          ...win7Options,
+                          dayOfWeekEnabled: true,
+                          dayOfWeekMode: 'traditional'
+                        })
+                      }
+                      className={`px-2.5 py-1 rounded-md font-medium cursor-pointer transition-colors ${
+                        dayOfWeekMode === 'traditional'
+                          ? 'bg-amber-500 text-slate-950 font-semibold'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      กำลังวันตำรา
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {!hideNumbers && (
+              <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5 font-mono tabular-nums text-center">
+                {win7Info.digitScores.map((ds) => (
+                  <div
+                    key={`ds-${ds.digit}`}
+                    className={`rounded-lg border p-2 space-y-0.5 ${
+                      ds.isEliminated
+                        ? 'bg-rose-950/30 border-rose-500/35 text-rose-300/80'
+                        : 'bg-emerald-950/25 border-emerald-500/35 text-emerald-200'
+                    }`}
+                  >
+                    <div className="text-sm font-extrabold">{ds.digit}</div>
+                    <div className="text-[11px] font-bold">{ds.finalScore}</div>
+                    <div className="text-[9px] text-slate-400">
+                      {ds.isEliminated ? 'ตัดทิ้ง' : `#${ds.rank}`}
+                      {ds.isOverheated ? ' · ร้อน3' : ''}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {showExtraDetails && !hideNumbers && (
         <>
       {/* 2. Primary Strategy Panel: วิน 6 หลัก (20 โต๊ด + 15 คู่ 2 ตัว + โหมดประหยัดทุน + กันเบิ้ล/กันหาม) */}
       <div className="rounded-2xl bg-slate-900/75 border border-slate-800 p-5 sm:p-6 space-y-6">

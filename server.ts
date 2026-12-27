@@ -34,6 +34,7 @@ import {
   TelegramConfig
 } from './src/types/lottery.ts';
 import {
+  formatFacebookCaptionText,
   formatTelegramSectionHtml,
   splitLongTelegramMessage,
   stripTelegramHtml
@@ -98,6 +99,15 @@ let telegramConfig: TelegramConfig = {
   budgetSetsCount: 3,
   lotteryTypes: LOTTERY_4D_LIST.map((m) => m.id),
   stockLotteriesAutoEnabledV1: true,
+  sentLog: {},
+  facebookConfig: {
+    isEnabled: false,
+    pageId: '',
+    pageAccessToken: '',
+    guardMode: 'post_hidden_card',
+    includeCaption: true,
+    lastPostedByLottery: {}
+  },
   lastNotifiedDraw: '',
   lastNotifiedByLottery: {},
   lastAutoFetchedByLottery: {},
@@ -1255,8 +1265,51 @@ function maskSecretValue(val?: string, head = 4, tail = 4): string {
 function getTelegramEnvSecrets() {
   return {
     botToken: (process.env.TELEGRAM_BOT_TOKEN || '').trim(),
-    chatId: (process.env.TELEGRAM_CHAT_ID || '').trim()
+    chatId: (process.env.TELEGRAM_CHAT_ID || '').trim(),
+    fbPageId: (process.env.FB_PAGE_ID || '').trim(),
+    fbPageAccessToken: (process.env.FB_PAGE_ACCESS_TOKEN || '').trim()
   };
+}
+
+async function dispatchFacebookPagePost(params: {
+  pageId: string;
+  accessToken: string;
+  message: string;
+  isHiddenGuard: boolean;
+  guardMode: 'post_hidden_card' | 'skip_post';
+}): Promise<{ ok: boolean; skipped?: boolean; reason?: string; postId?: string }> {
+  if (params.isHiddenGuard && params.guardMode === 'skip_post') {
+    return {
+      ok: true,
+      skipped: true,
+      reason: 'facebook_guard_skip_on_yellow_red'
+    };
+  }
+  const pageId = params.pageId.trim();
+  const token = params.accessToken.trim();
+  if (!pageId || !token) {
+    return { ok: false, reason: 'missing_facebook_credentials' };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(pageId)}/feed`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: params.message,
+        access_token: token
+      }),
+      signal: controller.signal
+    });
+    const data: any = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.error?.message || `Facebook Graph HTTP ${res.status}`);
+    }
+    return { ok: true, postId: data?.id };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function getTelegramEnvStatus() {
@@ -1292,6 +1345,8 @@ function getTelegramEnvStatus() {
     botTokenPreview: maskSecretValue(env.botToken, 6, 4),
     hasChatId: Boolean(env.chatId),
     chatIdPreview: maskSecretValue(env.chatId, 4, 4),
+    hasFacebookPageId: Boolean(env.fbPageId),
+    hasFacebookToken: Boolean(env.fbPageAccessToken),
     hasGeminiKey: Boolean((process.env.GEMINI_API_KEY || '').trim()),
     hasSupabasePersistence: Boolean(getSupabaseConfig()),
     hasKvPersistence: Boolean(getKvConfig()),
@@ -1530,6 +1585,73 @@ app.post('/api/telegram/config', async (req: Request, res: Response) => {
     config: telegramConfig,
     envStatus: getTelegramEnvStatus()
   });
+});
+
+app.post('/api/facebook/post', async (req: Request, res: Response) => {
+  try {
+    const lotteryType = (req.body?.lotteryType || 'lao') as Lottery4DType;
+    const meta = LOTTERY_4D_META_MAP[lotteryType];
+    if (!meta) {
+      return res.status(400).json({ success: false, error: 'ไม่พบประเภทหวยที่ระบุ' });
+    }
+    const envSecrets = getTelegramEnvSecrets();
+    const fbCfg = telegramConfig.facebookConfig;
+    const pageId = (req.body?.pageId || fbCfg?.pageId || envSecrets.fbPageId || '').trim();
+    const accessToken = (req.body?.pageAccessToken || fbCfg?.pageAccessToken || envSecrets.fbPageAccessToken || '').trim();
+    const guardMode: 'post_hidden_card' | 'skip_post' =
+      (req.body?.guardMode || fbCfg?.guardMode) === 'skip_post' ? 'skip_post' : 'post_hidden_card';
+
+    const draws = drawsStore[lotteryType] || getDefault4DDraws(lotteryType);
+    const nextInfo = getNextDrawInfo4D(lotteryType);
+    const pred = build4DPredictionSummary(draws, lotteryType, nextInfo);
+    const isHiddenGuard = Boolean(pred.circuitBreaker.hideNumbers || pred.circuitBreaker.status !== 'normal');
+    const message = formatFacebookCaptionText(pred, meta);
+
+    const postRes = await dispatchFacebookPagePost({
+      pageId,
+      accessToken,
+      message,
+      isHiddenGuard,
+      guardMode
+    });
+    if (postRes.skipped) {
+      return res.json({
+        success: true,
+        skipped: true,
+        message: 'Facebook Auto-Post Guard: หยุดโพสต์อัตโนมัติเนื่องจากตลาดอยู่ในโซนเหลือง/แดง',
+        preview: message
+      });
+    }
+    if (!postRes.ok) {
+      return res.status(400).json({
+        success: false,
+        error: 'กรุณาตั้งค่า FB_PAGE_ID และ FB_PAGE_ACCESS_TOKEN ก่อนโพสต์จริง',
+        preview: message
+      });
+    }
+    telegramConfig.facebookConfig = {
+      isEnabled: Boolean(fbCfg?.isEnabled),
+      pageId: fbCfg?.pageId || '',
+      pageAccessToken: fbCfg?.pageAccessToken || '',
+      guardMode,
+      includeCaption: fbCfg?.includeCaption !== false,
+      lastPostedByLottery: {
+        ...(fbCfg?.lastPostedByLottery || {}),
+        [lotteryType]: nextInfo.drawDateIso
+      }
+    };
+    await savePersistedStore();
+    res.json({
+      success: true,
+      postId: postRes.postId,
+      isHiddenGuard,
+      message: isHiddenGuard
+        ? 'โพสต์การ์ดแจ้งเตือนซ่อนตัวเลข 100% ลง Facebook เรียบร้อยแล้ว'
+        : 'โพสต์แนวทางวิน 7 หลัก (โซนเขียว) ลง Facebook เรียบร้อยแล้ว'
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || 'โพสต์ลง Facebook ไม่สำเร็จ' });
+  }
 });
 
 app.post('/api/telegram/verify', async (req: Request, res: Response) => {
@@ -1888,9 +2010,15 @@ async function runUnifiedCronTickInternal(): Promise<{
   const notifiedMap: Partial<Record<Lottery4DType, string>> = {
     ...(telegramConfig.lastNotifiedByLottery || {})
   };
+  const sentLogMap: Record<string, string> = {
+    ...(telegramConfig.sentLog || {})
+  };
   const currentMinutes = bangkok.minutesOfDay;
 
-  let readyToSend = dueDraws.filter(({ type, info }) => notifiedMap[type] !== info.drawDateIso);
+  let readyToSend = dueDraws.filter(({ type, info }) => {
+    const sentLogKey = `${type}_${info.drawDateIso}`;
+    return notifiedMap[type] !== info.drawDateIso && !sentLogMap[sentLogKey];
+  });
   if (readyToSend.length === 0) {
     return {
       ok: true,
@@ -2002,9 +2130,13 @@ async function runUnifiedCronTickInternal(): Promise<{
   const latestNotifiedMap: Partial<Record<Lottery4DType, string>> = {
     ...(telegramConfig.lastNotifiedByLottery || {})
   };
-  const finalToSend = claimedEntries.filter(
-    ({ item }) => latestNotifiedMap[item.type] !== item.info.drawDateIso
-  );
+  const latestSentLogMap: Record<string, string> = {
+    ...(telegramConfig.sentLog || {})
+  };
+  const finalToSend = claimedEntries.filter(({ item }) => {
+    const sentLogKey = `${item.type}_${item.info.drawDateIso}`;
+    return latestNotifiedMap[item.type] !== item.info.drawDateIso && !latestSentLogMap[sentLogKey];
+  });
 
   if (finalToSend.length === 0) {
     return {
@@ -2019,13 +2151,26 @@ async function runUnifiedCronTickInternal(): Promise<{
     };
   }
 
-  // Optimistically persist claimed draw markers before sending to prevent overlapping ticks
+  // Optimistically persist claimed draw markers & sentLog (marketId_YYYY-MM-DD) BEFORE sending
   const previousNotifiedSnapshot = { ...latestNotifiedMap };
+  const previousSentLogSnapshot = { ...latestSentLogMap };
   const previousLastNotifiedDraw = telegramConfig.lastNotifiedDraw;
   const sentLotteries: Lottery4DType[] = [];
+  const claimedAtIso = new Date().toISOString();
   for (const { item } of finalToSend) {
+    const sentLogKey = `${item.type}_${item.info.drawDateIso}`;
     latestNotifiedMap[item.type] = item.info.drawDateIso;
+    latestSentLogMap[sentLogKey] = claimedAtIso;
     sentLotteries.push(item.type);
+  }
+  // Keep sentLog bounded to newest ~400 keys so persistence payload stays lightweight
+  const sentLogEntries = Object.entries(latestSentLogMap);
+  if (sentLogEntries.length > 400) {
+    sentLogEntries.sort((a, b) => a[1].localeCompare(b[1]));
+    const trimmed = sentLogEntries.slice(sentLogEntries.length - 400);
+    telegramConfig.sentLog = Object.fromEntries(trimmed);
+  } else {
+    telegramConfig.sentLog = latestSentLogMap;
   }
   telegramConfig.lastNotifiedByLottery = latestNotifiedMap;
   telegramConfig.lastNotifiedDraw = finalToSend.map(({ item }) => `${item.type}:${item.info.drawDateIso}`).join('|');
@@ -2033,18 +2178,22 @@ async function runUnifiedCronTickInternal(): Promise<{
 
   const budgetSetsCount = telegramConfig.budgetSetsCount ?? 3;
   const winMode = telegramConfig.telegramWinMode === 'win5_budget' ? 'win5_budget' : 'win6_standard';
-  const perCountryMessages = finalToSend.map(({ item }) => {
+  const builtPreds = finalToSend.map(({ item }) => {
     const draws = drawsStore[item.type] || getDefault4DDraws(item.type);
     const pred = build4DPredictionSummary(draws, item.type, item.info);
-    return formatTelegramSectionHtml(pred, item.meta, {
+    return { item, pred };
+  });
+
+  const perCountryMessages = builtPreds.map(({ item, pred }) =>
+    formatTelegramSectionHtml(pred, item.meta, {
       includeSniperSets: telegramConfig.includeSniperSets !== false,
       includeDefensiveScaling: telegramConfig.includeDefensiveScaling !== false,
       includeRedPauseAlert: telegramConfig.includeRedPauseAlert !== false,
       includeBackups: telegramConfig.includeBackups !== false,
       winMode,
       budgetSetsCount
-    });
-  });
+    })
+  );
 
   try {
     await dispatchTelegramMessage({
@@ -2060,8 +2209,9 @@ async function runUnifiedCronTickInternal(): Promise<{
       isSimulated: false
     });
   } catch (err) {
-    // Roll back pre-send claim only if dispatch failed so a retry can succeed later
+    // Roll back pre-send claim & sentLog only if dispatch failed so a retry can succeed later
     telegramConfig.lastNotifiedByLottery = previousNotifiedSnapshot;
+    telegramConfig.sentLog = previousSentLogSnapshot;
     telegramConfig.lastNotifiedDraw = previousLastNotifiedDraw;
     await savePersistedStore();
     await Promise.all(
@@ -2070,6 +2220,38 @@ async function runUnifiedCronTickInternal(): Promise<{
         .map((e) => releaseDistributedSendLock(e.lockKey))
     );
     throw err;
+  }
+
+  // Optional Facebook Auto-Post Guard (strictly hides numbers or skips post on Yellow/Red)
+  const fbCfg = telegramConfig.facebookConfig;
+  const fbPageId = (fbCfg?.pageId || envSecrets.fbPageId || '').trim();
+  const fbToken = (fbCfg?.pageAccessToken || envSecrets.fbPageAccessToken || '').trim();
+  if (fbCfg?.isEnabled && fbPageId && fbToken) {
+    const fbGuardMode: 'post_hidden_card' | 'skip_post' =
+      fbCfg.guardMode === 'skip_post' ? 'skip_post' : 'post_hidden_card';
+    for (const { item, pred } of builtPreds) {
+      const lastFb = fbCfg.lastPostedByLottery?.[item.type];
+      if (lastFb === item.info.drawDateIso) continue;
+      const isHidden = Boolean(pred.circuitBreaker.hideNumbers || pred.circuitBreaker.status !== 'normal');
+      try {
+        const fbRes = await dispatchFacebookPagePost({
+          pageId: fbPageId,
+          accessToken: fbToken,
+          message: formatFacebookCaptionText(pred, item.meta),
+          isHiddenGuard: isHidden,
+          guardMode: fbGuardMode
+        });
+        if (fbRes.ok && !fbRes.skipped) {
+          fbCfg.lastPostedByLottery = {
+            ...(fbCfg.lastPostedByLottery || {}),
+            [item.type]: item.info.drawDateIso
+          };
+        }
+      } catch (fbErr: any) {
+        console.warn(`[Facebook] Auto-post failed for ${item.type}:`, fbErr?.message);
+      }
+    }
+    await savePersistedStore();
   }
 
   return {

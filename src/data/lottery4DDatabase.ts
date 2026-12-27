@@ -32,9 +32,19 @@ import {
   WeeklyWinRateItem,
   Wheeling3DBacktestSummary,
   Wheeling3DBreakdown,
-  Win4StrategyBreakdown
+  Win4StrategyBreakdown,
+  Win7EngineOptions
 } from '../types/lottery';
 import { HISTORICAL_DRAWS, THAI_DAY_NAMES, THAI_MONTH_NAMES } from './lotteryHistory.ts';
+import {
+  DEFAULT_WIN7_WEIGHTS,
+  autoTuneMarketWeights,
+  computeWin7EliminationAnalysis,
+  evaluateStrictThreeZone,
+  runWin7WalkForwardBacktest
+} from '../utils/win7Engine.ts';
+
+export { DEFAULT_WIN7_WEIGHTS, autoTuneMarketWeights, computeWin7EliminationAnalysis, evaluateStrictThreeZone, runWin7WalkForwardBacktest };
 
 export const LOTTERY_4D_META_MAP: Record<Lottery4DType, Lottery4DMeta> = {
   lao: {
@@ -3796,11 +3806,12 @@ function hasTwoDigitToadOrStraightOverlap(pred: string, actual: string): boolean
   return false;
 }
 
-// 3. 200-Draw Multi-Regime Backtest + Near-Miss & Defensive Scaling Circuit Breaker
+// 3. 200-Draw Multi-Regime Backtest + Win-7 3-Digit Elimination & Shadow-Simulation Circuit Breaker
 export function evaluateMultiRegimeBacktest(
   draws: LotteryDraw4D[],
   lotteryType: Lottery4DType,
-  requestedWindow = 200
+  requestedWindow = 200,
+  win7Options?: Win7EngineOptions
 ): Backtest4DReport {
   const validDraws = draws.filter((d) => /^\d{4}$/.test(d.number4D));
   const evalCount = Math.min(requestedWindow, Math.max(0, validDraws.length - 12));
@@ -4216,83 +4227,83 @@ export function evaluateMultiRegimeBacktest(
   const recent7WinCount = recent7.filter((r) => r.isWin).length;
   const prevDrawMissed = recent3.length > 0 && !recent3[0].isWin;
 
-  let cbStatus: CircuitBreakerState = 'yellow_nearmiss';
-  let cbTitle = '';
-  let cbBadge = 'สถานะสีเหลือง · ลดทุน 50% (180 บ.)';
-  let recSets = 2;
-  let recBudget = 180;
-  let defRec = `ลดทุน 50% เหลือ 180 บ. เน้นเฉพาะคู่เด่น 2 ตัว [${latestPredictionPreview.focus2DAndWin6.focus2DPrimary4.slice(0, 3).join(' · ')}] เพื่อประคองพอร์ต`;
-  let cbReason = '';
-
-  // Upgraded Portfolio Rule (empirically validated across walk-forward backtests):
-  // - Red: missed all 3 of last 3 draws (0/3) -> 0 Baht pause, alert only (hide all numbers)
-  // - Green: prev draw hit AND exactly 2/3 hits (avoids overextended 3/3 reversion) AND >= 3/7 hits -> 100% budget (360 Baht)
-  // - Yellow: everything else -> 50% budget (180 Baht)
-  if (recent3.length >= 3 && recent3WinCount === 0) {
-    cbStatus = 'red_pause';
-    cbTitle = 'งดลงทุนชั่วคราว (สูตรกำลังปรับฐาน · ซ่อนตัวเลขทั้งหมด)';
-    cbBadge = 'สถานะสีแดง · แจ้งเตือนอย่างเดียว (งดแสดงตัวเลข)';
-    recSets = 0;
-    recBudget = 0;
-    defRec = `งดลงทุนชั่วคราว (งบ 0 บ.) — ชุดหลักหลุดครบทั้ง 3 งวดล่าสุด (0/3 งวด) ระบบซ่อนตัวเลขทั้งหมดไว้ชั่วคราวจนกว่าสูตรจะปรับฐานกลับมา`;
-    cbReason = `เช็กสถิติย้อนหลัง 3 งวดล่าสุดจากชุดหลักจริง (เด่น 2 ตัว 10 หาง หรือ โต๊ด 20 ชุด) พบหลุดครบ 3 งวดติด (0/3) จึงแจ้งเตือนสีแดงโดยไม่แสดงแนวทางตัวเลข`;
-  } else if (!prevDrawMissed && recent3WinCount === 2 && recent7WinCount >= 3) {
-    cbStatus = 'normal';
-    cbTitle = 'เขียวแท้ — เข้า 2/3 งวดล่าสุด, รอบก่อนเข้าเป้า & 7 งวดเข้า ≥3';
-    cbBadge = 'สถานะสีเขียว · เดินหน้าตามแผน 100% (360 บ.)';
-    recSets = 3;
-    recBudget = 360;
-    defRec = `เดินหน้าชุดเลขเด่น 2 ตัว (${focusPairsPreview}) และวิน 6 หลัก [${win6Preview}] โต๊ด 20 ชุด (งบแนะนำ 360 บ. · 100%)`;
-    cbReason = `ผ่านเกณฑ์สีเขียวครบทุกข้อ: รอบล่าสุดเข้าเป้า, สถิติ 3 งวดล่าสุดเข้า ${recent3WinCount}/3 งวด (ไม่ตึงตัวเกินไปแบบ 3/3) และโมเมนตัม 7 งวดล่าสุดเข้า ${recent7WinCount}/${recent7.length} งวด (เฉลี่ยหลุดต่อเนื่องของ${shortLotName} ${naturalLosingStreakAvg} งวด)`;
-  } else {
-    const yellowReasons: string[] = [];
-    if (prevDrawMissed) yellowReasons.push('งวดล่าสุดหลุด');
-    if (recent3WinCount === 1) yellowReasons.push(`3 งวดล่าสุดเข้าแค่ ${recent3WinCount}/3`);
-    if (recent3WinCount === 3) yellowReasons.push('เข้าติดครบ 3/3 งวด (ระวังรอบพักฐาน)');
-    if (recent7WinCount < 3) yellowReasons.push(`7 งวดล่าสุดเข้าแค่ ${recent7WinCount}/${recent7.length} (ต้อง ≥3)`);
-    const reasonSummary = yellowReasons.join(' · ') || 'ยังไม่ผ่านเกณฑ์สีเขียวครบทุกข้อ';
-    cbStatus = 'yellow_nearmiss';
-    cbTitle = `เฝ้าระวัง — ลดทุน 50% (${reasonSummary})`;
-    cbBadge = 'สถานะสีเหลือง · ลดทุน 50% (180 บ.)';
-    recSets = 2;
-    recBudget = 180;
-    defRec = `ลดทุน 50% เหลือ 180 บ. เน้นเฉพาะคู่เด่น 2 ตัว [${latestPredictionPreview.focus2DAndWin6.focus2DPrimary4.slice(0, 3).join(' · ')}] เพื่อประคองพอร์ตจนกว่าจะผ่านเกณฑ์สีเขียวครบทุกข้อ`;
-    cbReason = `ยังไม่ผ่านเกณฑ์สีเขียว (${reasonSummary}) ระบบจึงปรับเป็นสีเหลืองและลดทุน 50% เหลือ 180 บ. เพื่อลดความเสี่ยง`;
-  }
-
-  // Safety Lock: NEVER allow Green status when latest real draw data is stale!
+  // Upgraded Strict 3-Zone + Double/Triple Anomaly Guard + Shadow-Simulation Circuit Breaker
   const freshnessForCb = evaluateDrawsFreshness(validDraws, lotteryType);
-  if (freshnessForCb.isDataStale && cbStatus === 'normal') {
-    cbStatus = 'yellow_nearmiss';
-    cbTitle = `ล็อกสีเขียวชั่วคราว — ข้อมูลค้าง (ขาดผลงวด ${freshnessForCb.expectedCompletedDateStr || 'ล่าสุด'})`;
-    cbBadge = 'สถานะสีเหลือง · ข้อมูลค้าง (รอซิงค์ผลล่าสุด)';
+  const win7Backtest = runWin7WalkForwardBacktest(validDraws, lotteryType, requestedWindow, win7Options);
+  const targetNextForCb = getNextDrawInfo4D(lotteryType);
+  const liveWin7Analysis = computeWin7EliminationAnalysis(
+    validDraws,
+    lotteryType,
+    targetNextForCb.dayOfWeek,
+    win7Options
+  );
+  const zoneEval = evaluateStrictThreeZone(liveWin7Analysis, {
+    greenConsecutiveMisses: win7Backtest.currentGreenConsecutiveMisses,
+    isCircuitBreakerActive: win7Backtest.currentIsCircuitBreakerActive,
+    isDataStale: freshnessForCb.isDataStale
+  });
+
+  const cbStatus: CircuitBreakerState = zoneEval.zone;
+  const stakePerDraw = win7Backtest.stakePerRound;
+  let cbTitle = '';
+  let cbBadge = '';
+  let recSets = 0;
+  let recBudget = 0;
+  let defRec = '';
+  const cbReason = zoneEval.reason;
+
+  if (cbStatus === 'red_pause') {
+    cbTitle = `แดง • ซ่อนเลข / CIRCUIT BREAKER ACTIVE (${zoneEval.greenMissStreakDisplay} งวด)`;
+    cbBadge = `🔴 แดง • ซ่อนเลข (${zoneEval.greenMissStreakDisplay} งวด)`;
     recSets = 0;
     recBudget = 0;
-    defRec = `งดแสดงไฟเขียวชั่วคราว (งบแนะนำ 0 บ.) — ผลรางวัลล่าสุดหยุดอยู่ที่ ${freshnessForCb.latestDrawDateStr || '-'} ขาดผลงวด ${freshnessForCb.expectedCompletedDateStr || '-'} กรุณากดซิงค์ผลล่าสุดก่อนตัดสินใจ`;
-    cbReason = `ระบบล็อกไม่ให้ขึ้นสถานะสีเขียวเมื่อข้อมูลผลรางวัลยังไม่อัปเดตเป็นงวดล่าสุด (ข้อมูลจริงล่าสุด ${freshnessForCb.latestDrawDateStr || '-'} · ขาดผลงวด ${freshnessForCb.expectedCompletedDateStr || '-'})`;
+    defRec = `งดลงทุนชั่วคราว (งบ 0 บ.) — หลุดเฉพาะรอบเขียวครบ ${zoneEval.greenMissStreakDisplay} รอบ ระบบซ่อนตัวเลขทั้งหมด 100% และจำลองเบื้องหลังรอเข้าเป้า 3 ตัวโต๊ดอย่างน้อย 1 รอบจึงปลดล็อก`;
+  } else if (cbStatus === 'yellow_nearmiss') {
+    cbTitle = `เหลือง • เฝ้าระวัง / ซ่อนเลข`;
+    cbBadge = freshnessForCb.isDataStale
+      ? '🟡 เหลือง • ข้อมูลค้าง (ซ่อนเลข)'
+      : liveWin7Analysis.isDoubleGuardActive
+        ? `🟡 เหลือง • เลขเบิ้ล/หาม ${liveWin7Analysis.doubleCountLast10}/10 (ซ่อนเลข)`
+        : '🟡 เหลือง • เฝ้าระวัง (ซ่อนเลข)';
+    recSets = 0;
+    recBudget = 0;
+    defRec = `บังคับซ่อนตัวเลขทั้งหมด 100% (งบแนะนำ 0 บ.) — ${zoneEval.reason}`;
+  } else {
+    cbTitle = `เขียวพร้อมลุย / PLAY (ความมั่นใจ ${liveWin7Analysis.confidencePercent}%)`;
+    cbBadge = `🟢 เขียวพร้อมลุย · ความมั่นใจ ${liveWin7Analysis.confidencePercent}%`;
+    recSets = 35;
+    recBudget = stakePerDraw;
+    defRec = `เดินหน้าวิน 7 หลัก [${liveWin7Analysis.win7Digits.join('-')}] แตก 3 ตัวโต๊ด 35 ชุด (ทุนชุดละ 1 บ. = ${stakePerDraw} บ./รอบ · อัตราจ่าย ${win7Backtest.toadPayoutRate} บ.)`;
   }
 
   const circuitBreaker: CircuitBreakerAnalysis = {
     status: cbStatus,
     statusTitle: cbTitle,
     statusBadgeText: cbBadge,
-    consecutiveMisses: effectiveConsecutiveMisses,
+    consecutiveMisses: win7Backtest.currentGreenConsecutiveMisses,
+    greenConsecutiveMisses: win7Backtest.currentGreenConsecutiveMisses,
+    circuitBreakerThreshold: 2,
+    isShadowSimulating: cbStatus === 'red_pause',
+    doubleCountLast10: liveWin7Analysis.doubleCountLast10,
+    isDoubleGuardActive: liveWin7Analysis.isDoubleGuardActive,
+    confidencePercent: liveWin7Analysis.confidencePercent,
+    hideNumbers: zoneEval.hideNumbers,
     recentNearMissCount,
     coldStreakWithoutNearMiss,
     naturalLosingStreakAvg,
     naturalColdStreakAvg,
-    recent3DrawResults,
-    recent3MissCount,
+    recent3DrawResults: win7Backtest.auditRows.slice(0, 3).map((r) => (r.isTheoreticalHit ? 'win' : 'cold_miss')),
+    recent3MissCount: win7Backtest.auditRows.slice(0, 3).filter((r) => !r.isTheoreticalHit).length,
     recommendedSetsCount: recSets,
-    recommendedUnitCostBaht: unitCost,
+    recommendedUnitCostBaht: 1,
     recommendedBudgetBaht: recBudget,
     defensiveRecommendation: defRec,
     backupTwoAndThreeToad:
-      cbStatus === 'red_pause'
+      zoneEval.hideNumbers
         ? { twoDigits: [], threeDigitToad: [] }
         : {
-            twoDigits: latestPredictionPreview.focus2DAndWin6.focus2DExpandedNumbers.slice(0, 6),
-            threeDigitToad: latestPredictionPreview.focus2DAndWin6.win6Toad20Sets.slice(0, 6)
+            twoDigits: [],
+            threeDigitToad: liveWin7Analysis.toad35Sets.slice(0, 6)
           },
     reason: cbReason
   };
@@ -4383,10 +4394,10 @@ export function evaluateMultiRegimeBacktest(
     hotColdVsHot7RoiDeltaPercent,
     focus2DHitCount,
     focus2DWinRatePercent,
-    win6Toad20HitCount,
-    win6Toad20WinRatePercent,
-    win7Toad35HitCount: win6Toad20HitCount,
-    win7Toad35WinRatePercent: win6Toad20WinRatePercent,
+    win6Toad20HitCount: win7Backtest.allRoundsHits,
+    win6Toad20WinRatePercent: win7Backtest.allRoundsHitRatePercent,
+    win7Toad35HitCount: win7Backtest.greenHits,
+    win7Toad35WinRatePercent: win7Backtest.greenHitRatePercent,
     win6Two15HitCount,
     win6Two15WinRatePercent,
     primaryCombinedHitCount,
@@ -4395,22 +4406,22 @@ export function evaluateMultiRegimeBacktest(
 
   return {
     lotteryType,
-    totalEvaluated: auditChrono.length,
+    totalEvaluated: win7Backtest.totalEvaluated,
     requestedWindow,
-    totalStakedBaht,
-    totalPayoutBaht,
-    netProfitBaht,
-    roiPercent,
+    totalStakedBaht: win7Backtest.greenStakeBaht,
+    totalPayoutBaht: win7Backtest.greenPayoutBaht,
+    netProfitBaht: win7Backtest.greenNetProfitBaht,
+    roiPercent: win7Backtest.greenRoiPercent,
     win4StraightCount,
     win4ToadCount,
-    win3BackCount,
+    win3BackCount: win7Backtest.greenHits,
     win2BackCount,
-    totalWinningDraws,
+    totalWinningDraws: win7Backtest.greenHits,
     nearMissDraws,
     coldMissDraws,
-    winRatePercent,
+    winRatePercent: win7Backtest.greenHitRatePercent,
     nearMissOrWinRatePercent,
-    maxConsecutiveLosses,
+    maxConsecutiveLosses: win7Backtest.maxGreenConsecutiveMisses,
     maxDrawdownBaht,
     naturalLosingStreakAvg,
     naturalColdStreakAvg,
@@ -4418,6 +4429,7 @@ export function evaluateMultiRegimeBacktest(
     weeklyBreakdown,
     circuitBreaker,
     wheeling3DBacktest,
+    win7Backtest,
     equityCurve,
     auditRows: latestAuditNewestFirst,
     calibratedWindow7Hits: finalHits7,
@@ -4430,17 +4442,18 @@ export function evaluateMultiRegimeBacktest(
   };
 }
 
-// Build complete prediction object for Dashboard & Telegram
+// Build complete prediction object for Dashboard, Overview, Canvas Card, Telegram & Facebook
 export function build4DPredictionSummary(
   draws: LotteryDraw4D[],
   lotteryType: Lottery4DType,
-  nextDraw?: NextDrawInfo
+  nextDraw?: NextDrawInfo,
+  win7Options?: Win7EngineOptions
 ): AIPrediction4DResult {
   const validDraws = draws.filter((d) => /^\d{4}$/.test(d.number4D));
   const targetNext = nextDraw || getNextDrawInfo4D(lotteryType);
   const meta = LOTTERY_4D_META_MAP[lotteryType];
 
-  const backtest = evaluateMultiRegimeBacktest(validDraws, lotteryType, 200) as Backtest4DReport & {
+  const backtest = evaluateMultiRegimeBacktest(validDraws, lotteryType, 200, win7Options) as Backtest4DReport & {
     calibratedWindow7Hits?: number[];
     calibratedWindow7Quality?: number[];
     calibratedSourceRecentHits?: number[];
@@ -4453,11 +4466,36 @@ export function build4DPredictionSummary(
     undefined,
     backtest.calibratedSourceRecentHits
   );
+  const win7Analysis = computeWin7EliminationAnalysis(
+    validDraws,
+    lotteryType,
+    targetNext.dayOfWeek,
+    win7Options
+  );
+  const win7Backtest = backtest.win7Backtest;
   const cb = backtest.circuitBreaker;
+
+  // Override Win-7 core digits & 35 zero-last toad sets directly from the 3-Digit Elimination Engine
+  const mergedFocusW6: Focus2DAndWin6Breakdown = {
+    ...sniperData.focus2DAndWin6,
+    win6CoreDigits: win7Analysis.win7Digits,
+    win6CoreDigitsRanked: win7Analysis.win7Ranked,
+    win7CoreDigits: win7Analysis.win7Digits,
+    win7Toad35Sets: win7Analysis.toad35Sets,
+    win6Toad20Sets: win7Analysis.toad35Sets,
+    win6LowestStatDigit: win7Analysis.win7Ranked[win7Analysis.win7Ranked.length - 1] || '',
+    win6DigitStats: win7Analysis.digitScores
+      .slice(0, 7)
+      .map((d) => ({ digit: d.digit, score: d.finalScore, rank: d.rank })),
+    summaryNote: cb.hideNumbers
+      ? cb.defensiveRecommendation
+      : `วิน 7 หลัก [${win7Analysis.win7Digits.join('-')}] (ตัด 3 ตัวดับ: ${win7Analysis.eliminated3Digits.join('-')}) · 3 ตัวโต๊ด 35 ชุด · ความมั่นใจ ${win7Analysis.confidencePercent}%`
+  };
+
   const wheeling3DBacktest: Wheeling3DBacktestSummary = backtest.wheeling3DBacktest || {
     totalEvaluated: backtest.totalEvaluated,
-    toad35HitCount: 0,
-    toad35WinRatePercent: 0,
+    toad35HitCount: win7Backtest?.allRoundsHits || 0,
+    toad35WinRatePercent: win7Backtest?.allRoundsHitRatePercent || 0,
     double15HitCount: 0,
     double15WinRatePercent: 0,
     combined3DHitCount: 0,
@@ -4479,10 +4517,10 @@ export function build4DPredictionSummary(
     smartTrim60RoiPercent: 0,
     smartTrim60RoiDeltaPercent: 0,
     smartTrim60SavingsPerDrawBaht: 0,
-    toad35TotalStakeBaht: 0,
-    toad35TotalPayoutBaht: 0,
-    toad35NetProfitBaht: 0,
-    toad35RoiPercent: 0,
+    toad35TotalStakeBaht: win7Backtest?.greenStakeBaht || 0,
+    toad35TotalPayoutBaht: win7Backtest?.greenPayoutBaht || 0,
+    toad35NetProfitBaht: win7Backtest?.greenNetProfitBaht || 0,
+    toad35RoiPercent: win7Backtest?.greenRoiPercent || 0,
     hot7BaselineHitCount: 0,
     hot7BaselineWinRatePercent: 0,
     hot7BaselineNetProfitBaht: 0,
@@ -4491,18 +4529,18 @@ export function build4DPredictionSummary(
     hotColdVsHot7RoiDeltaPercent: 0,
     focus2DHitCount: 0,
     focus2DWinRatePercent: 0,
-    win6Toad20HitCount: 0,
-    win6Toad20WinRatePercent: 0,
+    win6Toad20HitCount: win7Backtest?.allRoundsHits || 0,
+    win6Toad20WinRatePercent: win7Backtest?.allRoundsHitRatePercent || 0,
+    win7Toad35HitCount: win7Backtest?.greenHits || 0,
+    win7Toad35WinRatePercent: win7Backtest?.greenHitRatePercent || 0,
     win6Two15HitCount: 0,
     win6Two15WinRatePercent: 0,
-    primaryCombinedHitCount: 0,
-    primaryCombinedWinRatePercent: 0
+    primaryCombinedHitCount: win7Backtest?.greenHits || 0,
+    primaryCombinedWinRatePercent: win7Backtest?.greenHitRatePercent || 0
   };
 
   const freshness = evaluateDrawsFreshness(validDraws, lotteryType);
-  const top2Summary = sniperData.focus2DAndWin6.focus2DPrimary4.slice(0, 2).join(' / ');
-  const win6Summary = sniperData.focus2DAndWin6.win6CoreDigits.join('-');
-  const activeTop5Names = sniperData.dynamicTop5Sources.activeTop5Ids.length;
+  const missStreakShown = `${Math.max(2, cb.greenConsecutiveMisses ?? 2)}/2`;
 
   return {
     lotteryType,
@@ -4514,20 +4552,22 @@ export function build4DPredictionSummary(
     superNumber4D: sniperData.superNumber4D,
     sniperSets: sniperData.sniperSets,
     win4Breakdown: sniperData.win4Breakdown,
-    focus2DAndWin6: sniperData.focus2DAndWin6,
+    focus2DAndWin6: mergedFocusW6,
     dynamicTop5Sources: sniperData.dynamicTop5Sources,
     avoidDigitsByPosition: sniperData.avoidDigitsByPosition,
     dualWindowMomentum: sniperData.dualWindowMomentum,
     hedgingBreakdown: sniperData.hedgingBreakdown,
     wheeling3D: sniperData.wheeling3D,
     wheeling3DBacktest,
-    backupThreeToad: sniperData.backupThreeToad,
+    backupThreeToad: cb.hideNumbers ? [] : win7Analysis.toad35Sets.slice(0, 6),
     backupTwoBack: sniperData.backupTwoBack,
     hotOutliersSummary: sniperData.hotOutliersSummary,
     stats: sniperData.stats,
     circuitBreaker: cb,
+    win7Analysis,
+    win7Backtest,
     consistencyScore: backtest.consistencyScore,
-    winRate200: backtest.winRatePercent,
+    winRate200: win7Backtest?.greenHitRatePercent ?? backtest.winRatePercent,
     nearMissOrWinRate200: backtest.nearMissOrWinRatePercent,
     totalSourcesAnalyzed: sniperData.sources22.length,
     sources22: sniperData.sources22,
@@ -4535,8 +4575,10 @@ export function build4DPredictionSummary(
     deepAnalysis: sniperData.deepAnalysis,
     narrative:
       cb.status === 'red_pause'
-        ? `สถานะสีแดง: งดลงทุนชั่วคราวและซ่อนตัวเลขทั้งหมด (หลุดครบ 3/3 งวดล่าสุด) · รอจังหวะสูตรปรับฐานรอบใหม่`
-        : `คัด ${activeTop5Names} จาก 22 แหล่งเด่นสุดใน 7 งวดล่าสุด · เด่น 2 ตัว 10 หาง [${top2Summary}] & วิน 6 หลัก [${win6Summary}] (ออกบ่อย 5 งวด + ค้างนาน 10 งวด) · สถานะพอร์ต: ${cb.statusBadgeText}`,
+        ? `🔴 แดง • CIRCUIT BREAKER ACTIVE (หลุดรอบเขียวครบ ${missStreakShown} รอบ งดแสดงตัวเลขทั้งหมด 100%)`
+        : cb.status === 'yellow_nearmiss'
+          ? `🟡 เหลือง • เฝ้าระวัง / ซ่อนเลขทั้งหมด 100% — ${cb.reason}`
+          : `🟢 เขียวพร้อมลุย (ความมั่นใจ ${win7Analysis.confidencePercent}%) · วิน 7 หลัก [${win7Analysis.win7Digits.join('-')}] ตัด 3 ตัวดับ [${win7Analysis.eliminated3Digits.join('-')}] · 3 ตัวโต๊ด 35 ชุด`,
     generatedAt: new Date().toISOString(),
     latestDrawDateIso: freshness.latestDrawDateIso,
     latestDrawDateStr: freshness.latestDrawDateStr,

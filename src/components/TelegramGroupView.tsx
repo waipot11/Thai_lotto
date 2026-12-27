@@ -938,10 +938,98 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
               ตั้งเวลาส่งแจ้งเตือนอัตโนมัติแยกตามรอบเวลาออกรางวัลของแต่ละประเทศ (เวลาประเทศไทย UTC+7)
             </span>
             <span className="text-[11px] text-slate-400">
-              ส่งป้ายเตือนอัตโนมัติหากพอร์ตเป็นสีแดง · Cron Endpoint:{' '}
+              Anti-Duplicate `sentLog`: <strong className="text-emerald-300">{Object.keys(config.sentLog || {}).length}</strong> รายการ · Cron Endpoint:{' '}
               <code className="text-sky-300 font-mono">/api/cron</code>
             </span>
           </div>
+
+          {/* Facebook Auto-Post Guard */}
+          <div className="rounded-xl bg-slate-950/75 border border-sky-500/30 p-4 space-y-3">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <div className="text-xs font-bold text-sky-300">
+                  Facebook Auto-Post Guard (ซ่อนตัวเลข 100% หรือหยุดโพสต์อัตโนมัติเมื่อเหลือง/แดง)
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  ใช้ค่า <code className="text-slate-300 font-mono">FB_PAGE_ID</code> และ{' '}
+                  <code className="text-slate-300 font-mono">FB_PAGE_ACCESS_TOKEN</code> จาก Environment ของ Vercel/เซิร์ฟเวอร์{' '}
+                  {envStatus?.hasFacebookPageId && envStatus?.hasFacebookToken ? (
+                    <span className="text-emerald-300 font-semibold">(เชื่อมต่อแล้ว)</span>
+                  ) : (
+                    <span className="text-amber-300">(ยังไม่ตั้งค่า Env)</span>
+                  )}
+                </div>
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-white cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={Boolean(config.facebookConfig?.isEnabled)}
+                  onChange={(e) =>
+                    handleSaveConfig({
+                      facebookConfig: {
+                        isEnabled: e.target.checked,
+                        pageId: config.facebookConfig?.pageId || '',
+                        pageAccessToken: config.facebookConfig?.pageAccessToken || '',
+                        guardMode: config.facebookConfig?.guardMode || 'post_hidden_card',
+                        includeCaption: config.facebookConfig?.includeCaption !== false,
+                        lastPostedByLottery: config.facebookConfig?.lastPostedByLottery || {}
+                      }
+                    })
+                  }
+                  className="accent-sky-500 w-4 h-4"
+                />
+                <span>เปิดโพสต์ Facebook อัตโนมัติ</span>
+              </label>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-slate-400">เมื่อตลาดติด 🟡 เหลือง หรือ 🔴 แดง:</span>
+              <button
+                type="button"
+                onClick={() =>
+                  handleSaveConfig({
+                    facebookConfig: {
+                      isEnabled: Boolean(config.facebookConfig?.isEnabled),
+                      pageId: config.facebookConfig?.pageId || '',
+                      pageAccessToken: config.facebookConfig?.pageAccessToken || '',
+                      guardMode: 'post_hidden_card',
+                      includeCaption: true,
+                      lastPostedByLottery: config.facebookConfig?.lastPostedByLottery || {}
+                    }
+                  })
+                }
+                className={`px-3 py-1.5 rounded-lg border font-medium cursor-pointer transition-colors ${
+                  (config.facebookConfig?.guardMode || 'post_hidden_card') === 'post_hidden_card'
+                    ? 'bg-amber-500/20 border-amber-500/50 text-amber-200 font-bold'
+                    : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
+                }`}
+              >
+                โพสต์ข้อความ/การ์ดซ่อนเลข 100%
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  handleSaveConfig({
+                    facebookConfig: {
+                      isEnabled: Boolean(config.facebookConfig?.isEnabled),
+                      pageId: config.facebookConfig?.pageId || '',
+                      pageAccessToken: config.facebookConfig?.pageAccessToken || '',
+                      guardMode: 'skip_post',
+                      includeCaption: true,
+                      lastPostedByLottery: config.facebookConfig?.lastPostedByLottery || {}
+                    }
+                  })
+                }
+                className={`px-3 py-1.5 rounded-lg border font-medium cursor-pointer transition-colors ${
+                  config.facebookConfig?.guardMode === 'skip_post'
+                    ? 'bg-rose-500/20 border-rose-500/50 text-rose-200 font-bold'
+                    : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
+                }`}
+              >
+                หยุดโพสต์ลง Facebook อัตโนมัติ
+              </button>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs tabular-nums">
             {LOTTERY_4D_LIST.map((lot) => {
               const effectiveDays = getEffectiveDaysBeforeDraw(lot.id, config.daysBeforeDrawByLottery);
@@ -992,7 +1080,11 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
                               : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
                         }`}
                       >
-                        {lotIsRed ? 'สีแดง · เตือนงดลงทุน' : lotIsYellow ? 'สีเหลือง' : 'สีเขียว ปกติ'}
+                        {lotIsRed
+                          ? `🔴 แดง · ซ่อนเลข (${Math.max(2, lotCb.greenConsecutiveMisses ?? 2)}/2)`
+                          : lotIsYellow
+                            ? '🟡 เหลือง · ซ่อนเลข'
+                            : `🟢 เขียว · มั่นใจ ${lotCb.confidencePercent ?? 0}%`}
                       </span>
                     )}
                   </div>

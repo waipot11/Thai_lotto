@@ -48,10 +48,14 @@ export function renderLotteryCardToCanvas(
   const cbY = 190;
   const isRed = cb.status === 'red_pause';
   const isYellow = cb.status === 'yellow_nearmiss';
+  const hideNumbers = isRed || isYellow || Boolean(cb.hideNumbers);
+  const greenMissShown = `${Math.max(2, cb.greenConsecutiveMisses ?? 2)}/2`;
+  const confPct = cb.confidencePercent ?? prediction.win7Analysis?.confidencePercent ?? 0;
+
   ctx.fillStyle = isRed
     ? 'rgba(136, 19, 55, 0.92)'
     : isYellow
-      ? 'rgba(120, 53, 15, 0.85)'
+      ? 'rgba(120, 53, 15, 0.88)'
       : 'rgba(6, 78, 59, 0.85)';
   ctx.strokeStyle = isRed ? '#fb7185' : isYellow ? '#fbbf24' : '#34d399';
   ctx.lineWidth = 3;
@@ -62,38 +66,60 @@ export function renderLotteryCardToCanvas(
 
   ctx.fillStyle = isRed ? '#ffe4e6' : isYellow ? '#fef3c7' : '#d1fae5';
   ctx.font = 'bold 26px "Prompt", sans-serif';
-  const isStaleLocked = prediction.isDataStale && isYellow && cb.recommendedBudgetBaht === 0;
   const statusHeadline = isRed
-    ? `ป้ายเตือนพอร์ต: งดลงทุนชั่วคราว (สูตรกำลังปรับฐาน) · หลุดครบ 3/3 งวดล่าสุด`
-    : isStaleLocked
-      ? `ล็อกสีเขียวชั่วคราว: ข้อมูลค้าง · กรุณาซิงค์ผลงวดล่าสุดก่อน (งบ 0 บ.)`
-      : isYellow
-        ? `สถานะพอร์ต: สีเหลือง เฝ้าระวัง (ลดทุน 50% · งบ ${cb.recommendedBudgetBaht} บ.)`
-        : `สถานะพอร์ต: สีเขียว ปกติ — เดินหน้าตามแผน 100% (งบ ${cb.recommendedBudgetBaht} บ.)`;
+    ? `🔴 แดง • CIRCUIT BREAKER ACTIVE (หลุดรอบเขียวครบ ${greenMissShown} งวด)`
+    : isYellow
+      ? `🟡 เหลือง • เฝ้าระวัง / ซ่อนตัวเลขทั้งหมด 100%`
+      : `🟢 เขียวพร้อมลุย (ความมั่นใจ ${confPct}%) · วิน 7 หลัก 3 ตัวโต๊ด 35 ชุด`;
   ctx.fillText(statusHeadline, width / 2, cbY + 52);
 
-  if (isRed) {
+  if (hideNumbers) {
     const alertBoxY = 324;
-    ctx.fillStyle = 'rgba(69, 10, 10, 0.82)';
-    ctx.strokeStyle = '#fb7185';
+    ctx.fillStyle = isRed ? 'rgba(69, 10, 10, 0.86)' : 'rgba(69, 26, 3, 0.86)';
+    ctx.strokeStyle = isRed ? '#fb7185' : '#fbbf24';
     ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.roundRect(74, alertBoxY, width - 148, 560, 26);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#fda4af';
+    ctx.fillStyle = isRed ? '#fda4af' : '#fde68a';
     ctx.font = 'bold 46px "Prompt", sans-serif';
-    ctx.fillText('⛔ งดแสดงแนวทางตัวเลขงวดนี้', width / 2, alertBoxY + 185);
+    ctx.fillText(
+      isRed ? '⛔ แดง • ซ่อนตัวเลขทั้งหมด 100%' : '⚠️ เหลือง • ซ่อนตัวเลขทั้งหมด 100%',
+      width / 2,
+      alertBoxY + 185
+    );
 
-    ctx.fillStyle = '#ffe4e6';
-    ctx.font = 'bold 30px "Prompt", sans-serif';
-    ctx.fillText('ระบบตรวจพบชุดหลักหลุดครบ 3/3 งวดล่าสุด', width / 2, alertBoxY + 265);
+    ctx.fillStyle = isRed ? '#ffe4e6' : '#fef3c7';
+    ctx.font = 'bold 28px "Prompt", sans-serif';
+    ctx.fillText(
+      isRed
+        ? `CIRCUIT BREAKER ทำงาน (หลุดครบ ${greenMissShown} รอบ)`
+        : 'เฝ้าระวังความผันผวนสูง — งดแสดงตัวเลขเพื่อลดความเสี่ยง',
+      width / 2,
+      alertBoxY + 260
+    );
 
-    ctx.fillStyle = '#fecdd3';
-    ctx.font = '26px "Prompt", sans-serif';
-    ctx.fillText('แจ้งเตือนเพื่อหยุดพักชั่วคราว (งบแนะนำ 0 บาท)', width / 2, alertBoxY + 325);
-    ctx.fillText('และซ่อนตัวเลขทั้งหมดจนกว่าสูตรจะปรับฐานกลับมา', width / 2, alertBoxY + 370);
+    ctx.fillStyle = isRed ? '#fecdd3' : '#fde68a';
+    ctx.font = '23px "Prompt", sans-serif';
+    const rawReason = cb.reason || 'ระบบซ่อนเลข 7 หลักและชุด 35 ตัวโต๊ดชั่วคราว';
+    const reasonLine1 = rawReason.slice(0, 48);
+    const reasonLine2 = rawReason.slice(48, 96);
+    ctx.fillText(reasonLine1, width / 2, alertBoxY + 325);
+    if (reasonLine2) {
+      ctx.fillText(reasonLine2, width / 2, alertBoxY + 365);
+    }
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '21px "Prompt", sans-serif';
+    ctx.fillText(
+      isRed
+        ? 'ระบบจำลองผลเบื้องหลังทุกงวด และจะปลดล็อกเมื่อเข้าเป้าอย่างน้อย 1 รอบ'
+        : 'งบแนะนำ 0 บาท · รอจนกว่าสัญญาณตลาดจะกลับมาอยู่ในโซนเขียวพร้อมลุย',
+      width / 2,
+      alertBoxY + 430
+    );
 
     const footerY = 968;
     ctx.fillStyle = '#94a3b8';

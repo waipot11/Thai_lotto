@@ -16,10 +16,29 @@ import {
   getNextDrawInfo4D,
   mergeAndSanitizeLotteryDraws
 } from './data/lottery4DDatabase';
-import { AIPrediction4DResult, Lottery4DType, LotteryDraw4D } from './types/lottery';
+import { AIPrediction4DResult, Lottery4DType, LotteryDraw4D, Win7EngineOptions } from './types/lottery';
 
 const LOCAL_DRAWS_STORAGE_KEY = 'ai_4d_draws_store_v2';
+const LOCAL_WIN7_OPTS_KEY = 'ai_win7_engine_options_v1';
 const ALL_LOTTERY_KEYS: Lottery4DType[] = LOTTERY_4D_LIST.map((m) => m.id);
+
+function readLocalWin7Options(): Partial<Record<Lottery4DType, Win7EngineOptions>> {
+  try {
+    const raw = localStorage.getItem(LOCAL_WIN7_OPTS_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalWin7Options(opts: Partial<Record<Lottery4DType, Win7EngineOptions>>) {
+  try {
+    localStorage.setItem(LOCAL_WIN7_OPTS_KEY, JSON.stringify(opts));
+  } catch {
+    // Ignore quota errors cleanly
+  }
+}
 
 function readLocalDrawsBackup(): Partial<Record<Lottery4DType, LotteryDraw4D[]>> {
   try {
@@ -45,6 +64,31 @@ export default function App() {
   const [isCardModalOpen, setIsCardModalOpen] = useState(false);
   const [clockMinuteTick, setClockMinuteTick] = useState(0);
   const [recalcVersion, setRecalcVersion] = useState(0);
+  const [win7OptionsByMarket, setWin7OptionsByMarket] = useState<
+    Partial<Record<Lottery4DType, Win7EngineOptions>>
+  >(() => readLocalWin7Options());
+
+  const currentWin7Options = useMemo<Win7EngineOptions>(
+    () => win7OptionsByMarket[lotteryType] || {},
+    [win7OptionsByMarket, lotteryType]
+  );
+
+  const handleUpdateWin7Options = useCallback(
+    (targetMarket: Lottery4DType, nextOpts: Win7EngineOptions) => {
+      setWin7OptionsByMarket((prev) => {
+        const merged = {
+          ...prev,
+          [targetMarket]: {
+            ...(prev[targetMarket] || {}),
+            ...nextOpts
+          }
+        };
+        writeLocalWin7Options(merged);
+        return merged;
+      });
+    },
+    []
+  );
 
   const [drawsStore, setDrawsStore] = useState<Record<Lottery4DType, LotteryDraw4D[]>>(() => {
     const defaults = getAllDefault4DStore();
@@ -163,8 +207,8 @@ export default function App() {
   );
 
   const prediction = useMemo<AIPrediction4DResult>(
-    () => build4DPredictionSummary(currentDraws, lotteryType, nextDraw),
-    [currentDraws, lotteryType, nextDraw, recalcVersion]
+    () => build4DPredictionSummary(currentDraws, lotteryType, nextDraw, currentWin7Options),
+    [currentDraws, lotteryType, nextDraw, currentWin7Options, recalcVersion]
   );
 
   const handleRecalculateAllStats = useCallback(async () => {
@@ -189,16 +233,29 @@ export default function App() {
   }, [syncAllLotteriesFromServer]);
 
   const predCacheRef = useRef<
-    Partial<Record<Lottery4DType, { drawsRef: LotteryDraw4D[]; recalc: number; tick: number; pred: AIPrediction4DResult }>>
+    Partial<
+      Record<
+        Lottery4DType,
+        {
+          drawsRef: LotteryDraw4D[];
+          optsRef: Win7EngineOptions | undefined;
+          recalc: number;
+          tick: number;
+          pred: AIPrediction4DResult;
+        }
+      >
+    >
   >({});
 
   const allPredictions = useMemo<Record<Lottery4DType, AIPrediction4DResult>>(() => {
     const out = {} as Record<Lottery4DType, AIPrediction4DResult>;
     for (const key of ALL_LOTTERY_KEYS) {
+      const marketOpts = win7OptionsByMarket[key];
       if (key === lotteryType) {
         out[key] = prediction;
         predCacheRef.current[key] = {
           drawsRef: drawsStore[key],
+          optsRef: marketOpts,
           recalc: recalcVersion,
           tick: clockMinuteTick,
           pred: prediction
@@ -210,14 +267,16 @@ export default function App() {
       if (
         cached &&
         cached.drawsRef === draws &&
+        cached.optsRef === marketOpts &&
         cached.recalc === recalcVersion &&
         cached.tick === clockMinuteTick
       ) {
         out[key] = cached.pred;
       } else {
-        const computed = build4DPredictionSummary(draws, key, getNextDrawInfo4D(key));
+        const computed = build4DPredictionSummary(draws, key, getNextDrawInfo4D(key), marketOpts);
         predCacheRef.current[key] = {
           drawsRef: draws,
+          optsRef: marketOpts,
           recalc: recalcVersion,
           tick: clockMinuteTick,
           pred: computed
@@ -226,7 +285,7 @@ export default function App() {
       }
     }
     return out;
-  }, [lotteryType, prediction, drawsStore, recalcVersion, clockMinuteTick]);
+  }, [lotteryType, prediction, drawsStore, win7OptionsByMarket, recalcVersion, clockMinuteTick]);
 
   const handleDrawsUpdated = (nextDraws: LotteryDraw4D[]) => {
     setDrawsStore((prev) => {
@@ -332,6 +391,8 @@ export default function App() {
               prediction={prediction}
               nextDraw={nextDraw}
               totalDrawsInDb={currentDraws.length}
+              win7Options={currentWin7Options}
+              onUpdateWin7Options={(opts) => handleUpdateWin7Options(lotteryType, opts)}
               onDrawsUpdated={handleDrawsUpdated}
               onRecalculateStats={handleRecalculateAllStats}
               onNavigateToIngest={() => setActiveTab('ingest')}
@@ -365,6 +426,8 @@ export default function App() {
             draws={currentDraws}
             lotteryType={lotteryType}
             recalcVersion={recalcVersion}
+            win7Options={currentWin7Options}
+            onUpdateWin7Options={(opts) => handleUpdateWin7Options(lotteryType, opts)}
             onRecalculateAll={handleRecalculateAllStats}
             onNavigateToIngest={() => setActiveTab('ingest')}
           />

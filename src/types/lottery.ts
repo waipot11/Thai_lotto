@@ -330,20 +330,182 @@ export interface DynamicTop5SourceSummary {
 
 export type CircuitBreakerState = 'normal' | 'yellow_nearmiss' | 'red_pause';
 
+export type DayOfWeekFactorMode = 'empirical' | 'traditional';
+
+export interface Win7EngineWeights {
+  w1Momentum: number; // Default 0.40
+  w2GapReversion: number; // Default 0.30
+  w3MarkovCoOccur: number; // Default 0.20
+  w4DayOfWeek: number; // Default 0.10
+  overheatedPenalty: number; // Default 12 (deducted when digit hits 3 consecutive draws)
+  yellowAvgScoreThreshold: number; // Default 46
+  yellowMinSpread: number; // Default 12
+}
+
+export interface Win7EngineOptions {
+  weights?: Partial<Win7EngineWeights>;
+  dayOfWeekEnabled?: boolean; // Toggle W4 on/off
+  dayOfWeekMode?: DayOfWeekFactorMode; // empirical vs traditional
+  toadPayoutRate?: number; // Default 150 (supports 120, 150, etc.)
+}
+
+export interface Win7DigitScoreDetail {
+  digit: string; // '0'..'9'
+  momentumScore: number; // 0..100 (W1)
+  gapScore: number; // 0..100 (W2)
+  markovScore: number; // 0..100 (W3)
+  dayOfWeekScore: number; // 0..100 (W4)
+  currentGap: number;
+  avgGap: number;
+  gapRatio: number;
+  consecutiveStreak: number;
+  isOverheated: boolean; // appeared 3 consecutive draws
+  overheatedPenaltyApplied: number;
+  rawScore: number;
+  finalScore: number;
+  rank: number; // 1..10
+  isEliminated: boolean; // bottom 3
+}
+
+export interface Win7EngineAnalysis {
+  marketId: Lottery4DType;
+  drawsAnalyzed: number; // up to 500
+  targetDayOfWeek: string;
+  dayOfWeekEnabled: boolean;
+  dayOfWeekMode: DayOfWeekFactorMode;
+  effectiveWeights: Win7EngineWeights;
+  digitScores: Win7DigitScoreDetail[]; // sorted by rank 1..10
+  win7Digits: string[]; // sorted ascending
+  win7Ranked: string[]; // sorted by score desc
+  eliminated3Digits: string[]; // bottom 3 digits cut
+  toad35Sets: string[]; // C(7,3)=35 non-repeating zero-last sets ranked by strength
+  avgTop7Score: number;
+  scoreSpread: number; // max - min across 10 digits
+  overheatedDigits: string[];
+  doubleCountLast10: number;
+  doubleDrawsLast10Total: number;
+  isDoubleGuardActive: boolean; // > 4 doubles/hams/triples in last 10 draws
+  confidencePercent: number;
+  latest3D: string;
+}
+
+export interface Win7ZoneBreakdownRow {
+  zone: 'green' | 'yellow' | 'red' | 'all';
+  label: string;
+  roundsCount: number;
+  playedCount: number;
+  hitCount: number;
+  hitRatePercent: number;
+  stakeBaht: number;
+  payoutBaht: number;
+  netProfitBaht: number;
+  roiPercent: number;
+}
+
+export interface Win7BacktestAuditRow {
+  drawId: string;
+  drawDate: string;
+  dateIso: string;
+  dayOfWeek: string;
+  actual3D: string;
+  actual3DZeroLast: string;
+  isActualDoubleOrTriple: boolean;
+  win7Digits: string[];
+  eliminated3Digits: string[];
+  toad35Sets: string[];
+  zone: CircuitBreakerState; // 'normal' | 'yellow_nearmiss' | 'red_pause'
+  zoneReason: string;
+  confidencePercent: number;
+  doubleCountLast10: number;
+  greenMissStreakAtDraw: number;
+  isShadowUnlockDraw: boolean;
+  isTheoreticalHit: boolean;
+  isPlayed: boolean; // true only in Green
+  stakeBaht: number; // 35 in Green, 0 in Yellow/Red
+  payoutBaht: number;
+  netProfitBaht: number;
+  cumulativeGreenProfit: number;
+}
+
+export interface Win7BacktestSummary {
+  lotteryType: Lottery4DType;
+  requestedWindow: number;
+  totalEvaluated: number;
+  toadPayoutRate: number;
+  stakePerRound: number; // 35 Baht
+  greenRounds: number;
+  greenHits: number;
+  greenHitRatePercent: number;
+  greenStakeBaht: number;
+  greenPayoutBaht: number;
+  greenNetProfitBaht: number;
+  greenRoiPercent: number;
+  allRoundsHits: number;
+  allRoundsHitRatePercent: number;
+  allRoundsNetProfitBaht: number;
+  savedLossBaht: number; // greenNetProfitBaht - allRoundsNetProfitBaht
+  yellowRounds: number;
+  redRounds: number;
+  circuitBreakerTriggers: number;
+  shadowUnlocks: number;
+  currentGreenConsecutiveMisses: number;
+  currentIsCircuitBreakerActive: boolean;
+  currentIsShadowSimulating: boolean;
+  maxGreenConsecutiveMisses: number;
+  zoneBreakdown: Win7ZoneBreakdownRow[];
+  equityCurve: { index: number; label: string; cumulativeProfit: number; allCumulativeProfit: number }[];
+  auditRows: Win7BacktestAuditRow[];
+  weightsUsed: Win7EngineWeights;
+  dayOfWeekEnabled: boolean;
+  dayOfWeekMode: DayOfWeekFactorMode;
+}
+
+export interface AutoTuneResult {
+  lotteryType: Lottery4DType;
+  baselineWeights: Win7EngineWeights;
+  tunedWeights: Win7EngineWeights;
+  baselineNetProfitBaht: number;
+  tunedNetProfitBaht: number;
+  profitDeltaBaht: number;
+  baselineRoiPercent: number;
+  tunedRoiPercent: number;
+  baselineGreenHitRate: number;
+  tunedGreenHitRate: number;
+  baselineGreenRounds: number;
+  tunedGreenRounds: number;
+  candidatesTested: number;
+}
+
+export interface FacebookConfig {
+  isEnabled: boolean;
+  pageId: string;
+  pageAccessToken: string;
+  guardMode: 'post_hidden_card' | 'skip_post'; // hide numbers on card vs stop posting on Yellow/Red
+  includeCaption: boolean;
+  lastPostedByLottery?: Partial<Record<Lottery4DType, string>>;
+}
+
 export interface CircuitBreakerAnalysis {
   status: CircuitBreakerState;
   statusTitle: string;
   statusBadgeText: string;
   consecutiveMisses: number;
+  greenConsecutiveMisses?: number; // Consecutive misses ONLY during Green (PLAY) rounds
+  circuitBreakerThreshold?: number; // 2 misses in Green -> Red
+  isShadowSimulating?: boolean;
+  doubleCountLast10?: number;
+  isDoubleGuardActive?: boolean;
+  confidencePercent?: number;
+  hideNumbers?: boolean; // STRICT: true for BOTH Yellow and Red!
   recentNearMissCount: number;
   coldStreakWithoutNearMiss: number;
   naturalLosingStreakAvg: number;
   naturalColdStreakAvg: number;
   recent3DrawResults?: ('win' | 'near_miss' | 'cold_miss')[]; // Newest 3 draws audit
   recent3MissCount?: number;
-  recommendedSetsCount: number; // 4 in normal, 1 in yellow_nearmiss, 0 in red_pause
-  recommendedUnitCostBaht: number; // 120
-  recommendedBudgetBaht: number; // 480 in normal, 120 in yellow_nearmiss, 0 in red_pause
+  recommendedSetsCount: number; // 35 in normal, 0 in yellow_nearmiss/red_pause
+  recommendedUnitCostBaht: number; // 1 Baht/set
+  recommendedBudgetBaht: number; // 35 in normal, 0 in yellow_nearmiss/red_pause
   defensiveRecommendation: string;
   backupTwoAndThreeToad: {
     twoDigits: string[];
@@ -408,6 +570,7 @@ export interface Backtest4DReport {
   weeklyBreakdown: WeeklyWinRateItem[];
   circuitBreaker: CircuitBreakerAnalysis;
   wheeling3DBacktest?: Wheeling3DBacktestSummary;
+  win7Backtest?: Win7BacktestSummary;
   equityCurve: { index: number; label: string; cumulativeProfit: number }[];
   auditRows: Backtest4DAuditRow[];
 }
@@ -540,6 +703,8 @@ export interface AIPrediction4DResult {
   }[];
   stats: Positional4DStats;
   circuitBreaker: CircuitBreakerAnalysis;
+  win7Analysis?: Win7EngineAnalysis;
+  win7Backtest?: Win7BacktestSummary;
   consistencyScore: number;
   winRate200: number;
   nearMissOrWinRate200: number;
@@ -612,6 +777,8 @@ export interface TelegramConfig {
   budgetSetsCount?: 1 | 3 | 4 | 5 | 12; // Default 3 sets (360 Baht)
   lotteryTypes: Lottery4DType[];
   stockLotteriesAutoEnabledV1?: boolean;
+  sentLog?: Record<string, string>; // Anti-duplicate cron lock: marketId_YYYY-MM-DD -> ISO timestamp
+  facebookConfig?: FacebookConfig;
   lastNotifiedDraw?: string;
   lastNotifiedByLottery?: Partial<Record<Lottery4DType, string>>;
   lastAutoFetchedByLottery?: Partial<Record<Lottery4DType, string>>;
@@ -623,6 +790,8 @@ export interface TelegramEnvStatus {
   botTokenPreview?: string;
   hasChatId: boolean;
   chatIdPreview?: string;
+  hasFacebookPageId?: boolean;
+  hasFacebookToken?: boolean;
   hasGeminiKey?: boolean;
   hasSupabasePersistence?: boolean;
   hasKvPersistence?: boolean;

@@ -156,9 +156,16 @@ export const AllLotteriesOverview: React.FC<AllLotteriesOverviewProps> = ({
           const isSelected = selectedLotteryType === item.id;
           const isRed = cb.status === 'red_pause';
           const isGreen = cb.status === 'normal';
-          const isStaleLocked = pred.isDataStale && cb.status === 'yellow_nearmiss' && cb.recommendedBudgetBaht === 0;
-          const toadPct = pred.wheeling3DBacktest?.win7Toad35WinRatePercent ?? pred.wheeling3DBacktest?.win6Toad20WinRatePercent ?? 0;
-          const coreDigits = pred.focus2DAndWin6.win7CoreDigits || pred.focus2DAndWin6.win6CoreDigits;
+          const isYellow = !isRed && !isGreen;
+          const hideNumbers = isRed || isYellow || Boolean(cb.hideNumbers);
+          const isStaleLocked = Boolean(pred.isDataStale && isYellow);
+          const isDoubleGuard = Boolean(cb.isDoubleGuardActive && isYellow);
+          const confPct = cb.confidencePercent ?? pred.win7Analysis?.confidencePercent ?? 0;
+          const greenMissShown = `${Math.max(2, cb.greenConsecutiveMisses ?? 2)}/2`;
+          const coreDigits =
+            pred.win7Analysis?.win7Digits ||
+            pred.focus2DAndWin6.win7CoreDigits ||
+            pred.focus2DAndWin6.win6CoreDigits;
 
           const cardStyle = isRed
             ? 'bg-rose-950/35 border-rose-500/50 hover:border-rose-400'
@@ -167,12 +174,14 @@ export const AllLotteriesOverview: React.FC<AllLotteriesOverviewProps> = ({
               : 'bg-amber-950/25 border-amber-500/45 hover:border-amber-400';
 
           const statusText = isRed
-            ? 'แดง · ซ่อนเลข'
+            ? `แดง · ซ่อนเลข (${greenMissShown})`
             : isGreen
-              ? 'เขียว · พร้อมลุย'
+              ? `เขียว · มั่นใจ ${confPct}%`
               : isStaleLocked
                 ? 'เหลือง · ข้อมูลค้าง'
-                : 'เหลือง · เฝ้าระวัง';
+                : isDoubleGuard
+                  ? `เหลือง · เบิ้ล ${cb.doubleCountLast10}/10`
+                  : 'เหลือง · ซ่อนเลข';
 
           const statusTextColor = isRed
             ? 'text-rose-300'
@@ -213,9 +222,21 @@ export const AllLotteriesOverview: React.FC<AllLotteriesOverviewProps> = ({
                 {statusText}
               </div>
 
-              {isRed ? (
-                <div className="text-[10px] text-rose-200/90 font-medium pt-1 border-t border-rose-500/25">
-                  งดแสดงตัวเลข (0/3 งวด)
+              {hideNumbers ? (
+                <div
+                  className={`text-[10px] font-medium pt-1 border-t ${
+                    isRed
+                      ? 'text-rose-200/90 border-rose-500/25'
+                      : 'text-amber-200/90 border-amber-500/25'
+                  }`}
+                >
+                  {isRed
+                    ? `ซ่อนเลข 100% (หลุด ${greenMissShown})`
+                    : isDoubleGuard
+                      ? 'ซ่อนเลข 100% (เบิ้ล/หามสูง)'
+                      : isStaleLocked
+                        ? 'ซ่อนเลข 100% (รอซิงค์ผล)'
+                        : 'ซ่อนเลข 100% (เฝ้าระวัง)'}
                 </div>
               ) : (
                 <div className="space-y-0.5 pt-1 border-t border-slate-800/80">
@@ -224,7 +245,9 @@ export const AllLotteriesOverview: React.FC<AllLotteriesOverviewProps> = ({
                   </div>
                   <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
                     <span>โต๊ด 35</span>
-                    <span className="text-slate-200 font-semibold">{toadPct}%</span>
+                    <span className="text-emerald-300 font-semibold">
+                      {pred.win7Backtest?.greenHitRatePercent ?? 0}%
+                    </span>
                   </div>
                 </div>
               )}
