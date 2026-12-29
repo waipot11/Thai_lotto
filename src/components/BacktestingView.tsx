@@ -413,7 +413,7 @@ export const BacktestingView: React.FC<BacktestingViewProps> = ({
                 W1:{(win7Bt.weightsUsed.w1Momentum * 100).toFixed(0)} · W2:{(win7Bt.weightsUsed.w2GapReversion * 100).toFixed(0)} · W3:{(win7Bt.weightsUsed.w3MarkovCoOccur * 100).toFixed(0)} · W4:{(win7Bt.weightsUsed.w4DayOfWeek * 100).toFixed(0)}
               </div>
               <div className="text-[11px] text-slate-400 mt-0.5">
-                ตัดร้อน3 -{win7Bt.weightsUsed.overheatedPenalty} · เกณฑ์เหลือง {win7Bt.weightsUsed.yellowAvgScoreThreshold}
+                ตัดร้อน3 -{win7Bt.weightsUsed.overheatedPenalty} · โซนคะแนน {win7Bt.weightsUsed.yellowAvgScoreThreshold}–{(win7Bt.weightsUsed.yellowMaxAvgScoreThreshold ?? 64) - 0.1} · Sep {win7Bt.weightsUsed.yellowMinSeparation ?? 18}–{(win7Bt.weightsUsed.yellowMaxSeparation ?? 36) - 0.1} · เบิ้ล ≤3/10
               </div>
             </div>
           </div>

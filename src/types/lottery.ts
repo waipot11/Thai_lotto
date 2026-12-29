@@ -339,7 +339,10 @@ export interface Win7EngineWeights {
   w4DayOfWeek: number; // Default 0.10
   overheatedPenalty: number; // Default 12 (deducted when digit hits 3 consecutive draws)
   yellowAvgScoreThreshold: number; // Default 46
-  yellowMinSpread: number; // Default 12
+  yellowMaxAvgScoreThreshold?: number; // Default 64 (blocks over-concentrated fake Greens)
+  yellowMinSpread: number; // Default 11
+  yellowMinSeparation?: number; // Default 18
+  yellowMaxSeparation?: number; // Default 36 (blocks over-extended reversion traps)
 }
 
 export interface Win7EngineOptions {
@@ -381,10 +384,13 @@ export interface Win7EngineAnalysis {
   toad35Sets: string[]; // C(7,3)=35 non-repeating zero-last sets ranked by strength
   avgTop7Score: number;
   scoreSpread: number; // max - min across 10 digits
+  separationMargin?: number; // avgTop7Score - avgElim3Score
+  eliminatedInPrev3D?: number; // count of eliminated 3 digits appearing in previous 3D top
+  recent10HitCount?: number; // rolling 10-draw hit count used by Real Green gate
   overheatedDigits: string[];
   doubleCountLast10: number;
   doubleDrawsLast10Total: number;
-  isDoubleGuardActive: boolean; // > 4 doubles/hams/triples in last 10 draws
+  isDoubleGuardActive: boolean; // >= 4 doubles/hams/triples in last 10 draws
   confidencePercent: number;
   latest3D: string;
 }
@@ -495,6 +501,9 @@ export interface CircuitBreakerAnalysis {
   isShadowSimulating?: boolean;
   doubleCountLast10?: number;
   isDoubleGuardActive?: boolean;
+  separationMargin?: number;
+  eliminatedInPrev3D?: number;
+  recent10HitCount?: number;
   confidencePercent?: number;
   hideNumbers?: boolean; // STRICT: true for BOTH Yellow and Red!
   recentNearMissCount: number;

@@ -173,7 +173,7 @@ export function formatTelegramSectionHtml(
   }
 
   // 🟢 Priority 3: GREEN — PLAY (Show full Win-7 & 35 zero-last toad sets)
-  lines.push(`🟢 <b>เขียวพร้อมลุย (ความมั่นใจ ${confidencePct}%)</b>`);
+  lines.push(`🟢 <b>เขียวแท้พร้อมลุย (ความมั่นใจ ${confidencePct}%)</b>`);
   lines.push(`📈 สถิติรอบเขียว (${btWindow} งวด): <b>${btGreenPct}%</b> · ทุน 35 บ./รอบ`);
 
   const focusW6 = pred.focus2DAndWin6;
@@ -243,7 +243,7 @@ export function formatFacebookCaptionText(
 
   return [
     `🏆 ${name} · งวด ${drawDate}${cutoff ? ` (ปิดรับ ${cutoff})` : ''}`,
-    `🟢 เขียวพร้อมลุย (ความมั่นใจ ${confidencePct}%)`,
+    `🟢 เขียวแท้พร้อมลุย (ความมั่นใจ ${confidencePct}%)`,
     '━━━━━━━━━━━━━━',
     `🏆 วิน 7 หลัก: ${coreDigits.join(' - ')}`,
     `📊 3 ตัวโต๊ด ${toadSets.length} ชุด (เรียง 0 ท้าย):`,

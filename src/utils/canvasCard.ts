@@ -70,7 +70,7 @@ export function renderLotteryCardToCanvas(
     ? `🔴 แดง • CIRCUIT BREAKER ACTIVE (หลุดรอบเขียวครบ ${greenMissShown} งวด)`
     : isYellow
       ? `🟡 เหลือง • เฝ้าระวัง / ซ่อนตัวเลขทั้งหมด 100%`
-      : `🟢 เขียวพร้อมลุย (ความมั่นใจ ${confPct}%) · วิน 7 หลัก 3 ตัวโต๊ด 35 ชุด`;
+      : `🟢 เขียวแท้พร้อมลุย (ความมั่นใจ ${confPct}%) · วิน 7 หลัก 3 ตัวโต๊ด 35 ชุด`;
   ctx.fillText(statusHeadline, width / 2, cbY + 52);
 
   if (hideNumbers) {
@@ -116,7 +116,7 @@ export function renderLotteryCardToCanvas(
     ctx.fillText(
       isRed
         ? 'ระบบจำลองผลเบื้องหลังทุกงวด และจะปลดล็อกเมื่อเข้าเป้าอย่างน้อย 1 รอบ'
-        : 'งบแนะนำ 0 บาท · รอจนกว่าสัญญาณตลาดจะกลับมาอยู่ในโซนเขียวพร้อมลุย',
+        : 'งบแนะนำ 0 บาท · รอจนกว่าสัญญาณตลาดจะผ่านเกณฑ์เขียวแท้พร้อมลุย',
       width / 2,
       alertBoxY + 430
     );

@@ -586,7 +586,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <div className="flex items-center gap-2 text-sm font-semibold text-emerald-300">
                   <Target className="w-4 h-4 shrink-0" />
                   <span>
-                    🟢 เขียวพร้อมลุย (มั่นใจ {cb.confidencePercent ?? win7Info?.confidencePercent ?? 0}%) · วิน 7 หลัก 3 ตัวโต๊ด 35 ชุด
+                    🟢 เขียวแท้พร้อมลุย (มั่นใจ {cb.confidencePercent ?? win7Info?.confidencePercent ?? 0}%) · วิน 7 หลัก 3 ตัวโต๊ด 35 ชุด
                   </span>
                 </div>
                 {win7Info && (
@@ -853,8 +853,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <span>W3 Markov: {(win7Info.effectiveWeights.w3MarkovCoOccur * 100).toFixed(0)}%</span>
                   <span>W4 กำลังวัน: {(win7Info.effectiveWeights.w4DayOfWeek * 100).toFixed(0)}%</span>
                   <span className={win7Info.isDoubleGuardActive ? 'text-amber-300 font-bold' : 'text-emerald-300'}>
-                    เบิ้ล/หาม 10 งวดล่าสุด: {win7Info.doubleCountLast10}/{win7Info.doubleDrawsLast10Total}
+                    เบิ้ล/หาม 10 งวดล่าสุด: {win7Info.doubleCountLast10}/{win7Info.doubleDrawsLast10Total} (เกณฑ์ ≤3)
                   </span>
+                  {typeof win7Info.separationMargin === 'number' && (
+                    <span
+                      className={
+                        win7Info.separationMargin >= (win7Info.effectiveWeights.yellowMinSeparation ?? 18) &&
+                        win7Info.separationMargin < (win7Info.effectiveWeights.yellowMaxSeparation ?? 36)
+                          ? 'text-emerald-300'
+                          : 'text-amber-300 font-bold'
+                      }
+                    >
+                      Sep: {win7Info.separationMargin} (18–35.9)
+                    </span>
+                  )}
+                  {typeof win7Info.eliminatedInPrev3D === 'number' && (
+                    <span className={win7Info.eliminatedInPrev3D <= 1 ? 'text-emerald-300' : 'text-amber-300 font-bold'}>
+                      ดับชนงวดก่อน: {win7Info.eliminatedInPrev3D}/3 (เกณฑ์ ≤1)
+                    </span>
+                  )}
+                  {typeof win7Info.recent10HitCount === 'number' && (
+                    <span className={win7Info.recent10HitCount >= 2 ? 'text-emerald-300' : 'text-amber-300 font-bold'}>
+                      เข้า 10 งวด: {win7Info.recent10HitCount}/10 (เกณฑ์ ≥2)
+                    </span>
+                  )}
                 </div>
               </div>
 

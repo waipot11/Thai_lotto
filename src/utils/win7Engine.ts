@@ -19,8 +19,11 @@ export const DEFAULT_WIN7_WEIGHTS: Win7EngineWeights = {
   w3MarkovCoOccur: 0.2,
   w4DayOfWeek: 0.1,
   overheatedPenalty: 12,
-  yellowAvgScoreThreshold: 44,
-  yellowMinSpread: 11
+  yellowAvgScoreThreshold: 46,
+  yellowMaxAvgScoreThreshold: 64,
+  yellowMinSpread: 11,
+  yellowMinSeparation: 18,
+  yellowMaxSeparation: 36
 };
 
 // Traditional Thai planetary lucky digits by day of week (เลขกำลังวันตามตำรา)
@@ -92,7 +95,19 @@ export function resolveEffectiveWeights(
       20,
       Math.min(75, Number(partial?.yellowAvgScoreThreshold ?? DEFAULT_WIN7_WEIGHTS.yellowAvgScoreThreshold))
     ),
-    yellowMinSpread: Math.max(2, Math.min(40, Number(partial?.yellowMinSpread ?? DEFAULT_WIN7_WEIGHTS.yellowMinSpread)))
+    yellowMaxAvgScoreThreshold: Math.max(
+      50,
+      Math.min(95, Number(partial?.yellowMaxAvgScoreThreshold ?? DEFAULT_WIN7_WEIGHTS.yellowMaxAvgScoreThreshold))
+    ),
+    yellowMinSpread: Math.max(2, Math.min(40, Number(partial?.yellowMinSpread ?? DEFAULT_WIN7_WEIGHTS.yellowMinSpread))),
+    yellowMinSeparation: Math.max(
+      5,
+      Math.min(35, Number(partial?.yellowMinSeparation ?? DEFAULT_WIN7_WEIGHTS.yellowMinSeparation))
+    ),
+    yellowMaxSeparation: Math.max(
+      22,
+      Math.min(60, Number(partial?.yellowMaxSeparation ?? DEFAULT_WIN7_WEIGHTS.yellowMaxSeparation))
+    )
   };
 }
 
@@ -367,9 +382,15 @@ export function computeWin7EliminationAnalysis(
   const minScore = details[9]?.finalScore ?? 50;
   const scoreSpread = Math.round((maxScore - minScore) * 10) / 10;
   const elimAvg = details.slice(7).reduce((acc, d) => acc + d.finalScore, 0) / 3;
-  const separationMargin = Math.max(0, avgTop7Score - elimAvg);
+  const separationMargin = Math.round(Math.max(0, avgTop7Score - elimAvg) * 10) / 10;
 
-  // Double/Triple Anomaly Guard: check last 10 draws
+  // How many of the 3 eliminated digits appeared in the immediately previous 3D draw
+  const latest3DStr = tops3[0] || '';
+  const eliminatedInPrev3D = latest3DStr
+    ? eliminated3Digits.filter((d) => latest3DStr.includes(d)).length
+    : 0;
+
+  // Double/Triple Anomaly Guard: check last 10 draws (>= 4/10 triggers Yellow guard)
   const last10Window = Math.min(10, n);
   let doubleCountLast10 = 0;
   for (let i = 0; i < last10Window; i++) {
@@ -377,15 +398,58 @@ export function computeWin7EliminationAnalysis(
       doubleCountLast10 += 1;
     }
   }
-  const isDoubleGuardActive = doubleCountLast10 > 4;
+  const isDoubleGuardActive = doubleCountLast10 > 3;
 
-  // Deterministic confidence score (55% - 96%) derived purely from avgTop7Score, separationMargin, and doubleCount
-  const rawConf =
-    42 +
-    Math.min(28, avgTop7Score * 0.45) +
-    Math.min(26, separationMargin * 0.72) -
-    Math.max(0, doubleCountLast10 - 2) * 3.5;
-  const confidencePercent = Math.round(Math.max(35, Math.min(96, rawConf)));
+  // Recalibrated deterministic confidence (30% - 92%) peaking inside the empirical sweet spot
+  // Penalizes weak OR over-concentrated avgTop7 (>= 64), flat OR over-extended sepMargin (>= 36),
+  // elevated double/ham/triple counts (>= 4/10), and eliminated digits hot in previous draw (>= 2/3).
+  const minAvg = weights.yellowAvgScoreThreshold;
+  const maxAvg = weights.yellowMaxAvgScoreThreshold ?? 64;
+  const minSep = weights.yellowMinSeparation ?? 18;
+  const maxSep = weights.yellowMaxSeparation ?? 36;
+
+  let avgTerm: number;
+  if (avgTop7Score >= minAvg && avgTop7Score < maxAvg) {
+    const center = (minAvg + maxAvg) / 2;
+    const half = Math.max(1, (maxAvg - minAvg) / 2);
+    avgTerm = 10 - (Math.abs(avgTop7Score - center) / half) * 5;
+  } else if (avgTop7Score < minAvg) {
+    avgTerm = -Math.min(24, 10 + (minAvg - avgTop7Score) * 1.4);
+  } else {
+    avgTerm = -Math.min(24, 12 + (avgTop7Score - maxAvg) * 1.8);
+  }
+
+  let sepTerm: number;
+  if (separationMargin >= minSep && separationMargin < maxSep) {
+    const center = (minSep + maxSep) / 2;
+    const half = Math.max(1, (maxSep - minSep) / 2);
+    sepTerm = 10 - (Math.abs(separationMargin - center) / half) * 5;
+  } else if (separationMargin < minSep) {
+    sepTerm = -Math.min(22, 10 + (minSep - separationMargin) * 1.5);
+  } else {
+    sepTerm = -Math.min(22, 12 + (separationMargin - maxSep) * 1.6);
+  }
+
+  const doubleTerm =
+    doubleCountLast10 <= 1
+      ? 6
+      : doubleCountLast10 === 2
+        ? 3
+        : doubleCountLast10 === 3
+          ? 0
+          : -Math.min(22, 10 + (doubleCountLast10 - 3) * 4.5);
+
+  const elimTerm =
+    eliminatedInPrev3D === 0
+      ? 8
+      : eliminatedInPrev3D === 1
+        ? 2
+        : eliminatedInPrev3D === 2
+          ? -12
+          : -24;
+
+  const rawConf = 58 + avgTerm + sepTerm + doubleTerm + elimTerm;
+  const confidencePercent = Math.round(Math.max(30, Math.min(92, rawConf)));
 
   return {
     marketId,
@@ -401,12 +465,14 @@ export function computeWin7EliminationAnalysis(
     toad35Sets,
     avgTop7Score,
     scoreSpread,
+    separationMargin,
+    eliminatedInPrev3D,
     overheatedDigits,
     doubleCountLast10,
     doubleDrawsLast10Total: last10Window,
     isDoubleGuardActive,
     confidencePercent,
-    latest3D: tops3[0] || '---'
+    latest3D: latest3DStr || '---'
   };
 }
 
@@ -418,10 +484,17 @@ export interface ZoneEvaluationResult {
 }
 
 /**
- * Evaluates the strict 3-zone priority:
+ * Evaluates the strict 3-zone priority (Real Green Gate):
  * 1) RED (CIRCUIT BREAKER ACTIVE): greenConsecutiveMisses >= 2 (only cleared after shadow hit >= 1)
- * 2) YELLOW (WATCHLIST / HIDE NUMBERS): stale data OR double/triple guard (>4/10) OR weak avgTop7Score OR flat scoreSpread
- * 3) GREEN (PLAY): all checks passed
+ * 2) YELLOW (WATCHLIST / HIDE NUMBERS):
+ *    - stale data safety lock
+ *    - double/ham/triple guard (>= 4/10)
+ *    - score sweet spot violated (avgTop7 < 46 OR avgTop7 >= 64)
+ *    - flat spread (scoreSpread < 11)
+ *    - separation sweet spot violated (sepMargin < 18 OR sepMargin >= 36)
+ *    - eliminated digits too hot in previous draw (eliminatedInPrev3D >= 2/3)
+ *    - cold rolling market momentum (recent10Hits < 2 when 10-draw history exists)
+ * 3) GREEN (REAL GREEN / PLAY): all checks passed
  * STRICT: BOTH Yellow and Red force hideNumbers = true!
  */
 export function evaluateStrictThreeZone(
@@ -430,10 +503,17 @@ export function evaluateStrictThreeZone(
     greenConsecutiveMisses: number;
     isCircuitBreakerActive: boolean;
     isDataStale?: boolean;
+    recent10Hits?: number;
+    hasRecent10History?: boolean;
   }
 ): ZoneEvaluationResult {
   const w = analysis.effectiveWeights;
   const missCount = state.greenConsecutiveMisses;
+  const maxAvg = w.yellowMaxAvgScoreThreshold ?? 64;
+  const minSep = w.yellowMinSeparation ?? 18;
+  const maxSep = w.yellowMaxSeparation ?? 36;
+  const sep = analysis.separationMargin ?? 0;
+  const elimPrev = analysis.eliminatedInPrev3D ?? 0;
 
   // Priority 1: RED — Circuit Breaker Active
   if (state.isCircuitBreakerActive || missCount >= 2) {
@@ -446,22 +526,45 @@ export function evaluateStrictThreeZone(
     };
   }
 
-  // Priority 2: YELLOW — Safety Lock (stale data), Double/Triple Guard, Weak Score, or Flat Spread
+  // Priority 2: YELLOW — Safety Lock (stale data) + Empirical Real Green Guard
   const yellowReasons: string[] = [];
   if (state.isDataStale) {
     yellowReasons.push('ข้อมูลผลรางวัลล่าสุดค้าง (กรุณาซิงค์ผลล่าสุดก่อน)');
   }
   if (analysis.isDoubleGuardActive) {
-    yellowReasons.push(`พบแนวโน้มเลขเบิ้ล/หาม/ตองสูง (${analysis.doubleCountLast10}/${analysis.doubleDrawsLast10Total} งวดล่าสุด)`);
+    yellowReasons.push(`พบแนวโน้มเลขเบิ้ล/หาม/ตองสูง (${analysis.doubleCountLast10}/${analysis.doubleDrawsLast10Total} งวดล่าสุด ≥4/10)`);
   }
   if (analysis.avgTop7Score < w.yellowAvgScoreThreshold) {
     yellowReasons.push(
       `คะแนนเฉลี่ย 7 ตัวเด่นต่ำกว่าเกณฑ์ (${analysis.avgTop7Score} < ${w.yellowAvgScoreThreshold})`
     );
+  } else if (analysis.avgTop7Score >= maxAvg) {
+    yellowReasons.push(
+      `คะแนนกระจุกตัวสูงเกินโซนเขียวแท้ เสี่ยงเด้งกลับ (${analysis.avgTop7Score} ≥ ${maxAvg})`
+    );
   }
   if (analysis.scoreSpread < w.yellowMinSpread) {
     yellowReasons.push(
       `คะแนน 10 ตัวแบนราบเกินไป (ช่วงห่าง ${analysis.scoreSpread} < ${w.yellowMinSpread})`
+    );
+  }
+  if (sep < minSep) {
+    yellowReasons.push(
+      `ระยะแยกตัวเด่น-ตัวดับแคบเกินไป (Sep ${sep} < ${minSep})`
+    );
+  } else if (sep >= maxSep) {
+    yellowReasons.push(
+      `ระยะแยกตัวเด่น-ตัวดับฉีกเกินโซนเขียวแท้ เสี่ยงหลอก (${sep} ≥ ${maxSep})`
+    );
+  }
+  if (elimPrev >= 2) {
+    yellowReasons.push(
+      `เลขดับชนผล 3 ตัวบนงวดล่าสุดสูง (${elimPrev}/3 ตัว)`
+    );
+  }
+  if (state.hasRecent10History && (state.recent10Hits ?? 0) < 2) {
+    yellowReasons.push(
+      `โมเมนตัมตลาดเย็น (เข้า 10 งวดล่าสุดเพียง ${state.recent10Hits ?? 0}/10 < 2)`
     );
   }
 
@@ -474,10 +577,11 @@ export function evaluateStrictThreeZone(
     };
   }
 
-  // Priority 3: GREEN — PLAY
+  // Priority 3: GREEN — REAL GREEN (PLAY)
+  const hits10Note = state.hasRecent10History ? ` · 10งวดเข้า ${state.recent10Hits ?? 0}/10` : '';
   return {
     zone: 'normal',
-    reason: `ผ่านเกณฑ์ครบทุกข้อ (เฉลี่ย 7 ตัว ${analysis.avgTop7Score} · ช่วงห่าง ${analysis.scoreSpread} · เบิ้ล/หาม ${analysis.doubleCountLast10}/10 · ความมั่นใจ ${analysis.confidencePercent}%)`,
+    reason: `ผ่านเกณฑ์เขียวแท้ครบทุกข้อ (เฉลี่ย ${analysis.avgTop7Score} · Sep ${sep} · เบิ้ล/หาม ${analysis.doubleCountLast10}/10 · ดับชนงวดก่อน ${elimPrev}/3${hits10Note} · มั่นใจ ${analysis.confidencePercent}%)`,
     hideNumbers: false,
     greenMissStreakDisplay: `${missCount}/2`
   };
@@ -523,6 +627,8 @@ export function runWin7WalkForwardBacktest(
 
   const auditChrono: Win7BacktestAuditRow[] = [];
   const equityCurve: Win7BacktestSummary['equityCurve'] = [];
+  // Strict causal rolling buffer of theoretical Win-7 hits across the prior 10 draws (zero lookahead)
+  const recent10HitBuf: boolean[] = [];
 
   for (let i = 0; i < chronological.length; i++) {
     const targetDraw = chronological[i];
@@ -537,16 +643,25 @@ export function runWin7WalkForwardBacktest(
       dayOfWeekMode
     });
 
+    const recent10Hits = recent10HitBuf.filter(Boolean).length;
+    const hasRecent10History = recent10HitBuf.length >= 10;
+    analysis.recent10HitCount = recent10Hits;
+
     const evalRes = evaluateStrictThreeZone(analysis, {
       greenConsecutiveMisses,
       isCircuitBreakerActive,
-      isDataStale: false
+      isDataStale: false,
+      recent10Hits,
+      hasRecent10History
     });
 
     const actual3D = targetDraw.number4D.slice(-3);
     const actual3DZeroLast = format3DToZeroLast(actual3D);
     const isActualDouble = isDoubleHamOrTriple3D(actual3D);
     const isTheoreticalHit = analysis.toad35Sets.includes(actual3DZeroLast);
+
+    recent10HitBuf.push(isTheoreticalHit);
+    if (recent10HitBuf.length > 10) recent10HitBuf.shift();
 
     if (isTheoreticalHit) allHits += 1;
 
@@ -768,14 +883,14 @@ export function autoTuneMarketWeights(
     { w1: 0.45, w2: 0.3, w3: 0.15, w4: 0.1 }
   ];
   const penaltyGrid = [8, 12, 18];
-  const thresholdGrid = [42, 46, 50];
+  const thresholdGrid = [44, 46, 48];
 
   let bestSummary = baseline;
   let bestWeights = baselineWeights;
   let candidatesTested = 0;
 
   // Enforce a minimum green sample size when possible so Auto-Tune doesn't overfit to 0-1 lucky rounds
-  const minMeaningfulGreen = Math.max(8, Math.floor(baseline.totalEvaluated * 0.1));
+  const minMeaningfulGreen = Math.max(5, Math.floor(baseline.totalEvaluated * 0.05));
 
   for (const prof of weightProfiles) {
     for (const pen of penaltyGrid) {

@@ -4237,10 +4237,16 @@ export function evaluateMultiRegimeBacktest(
     targetNextForCb.dayOfWeek,
     win7Options
   );
+  const recent10Slice = win7Backtest.auditRows.slice(0, 10);
+  const recent10Hits = recent10Slice.filter((r) => r.isTheoreticalHit).length;
+  const hasRecent10History = recent10Slice.length >= 10;
+  liveWin7Analysis.recent10HitCount = recent10Hits;
   const zoneEval = evaluateStrictThreeZone(liveWin7Analysis, {
     greenConsecutiveMisses: win7Backtest.currentGreenConsecutiveMisses,
     isCircuitBreakerActive: win7Backtest.currentIsCircuitBreakerActive,
-    isDataStale: freshnessForCb.isDataStale
+    isDataStale: freshnessForCb.isDataStale,
+    recent10Hits,
+    hasRecent10History
   });
 
   const cbStatus: CircuitBreakerState = zoneEval.zone;
@@ -4263,14 +4269,14 @@ export function evaluateMultiRegimeBacktest(
     cbBadge = freshnessForCb.isDataStale
       ? '🟡 เหลือง • ข้อมูลค้าง (ซ่อนเลข)'
       : liveWin7Analysis.isDoubleGuardActive
-        ? `🟡 เหลือง • เลขเบิ้ล/หาม ${liveWin7Analysis.doubleCountLast10}/10 (ซ่อนเลข)`
+        ? `🟡 เหลือง • เบิ้ล/หาม ${liveWin7Analysis.doubleCountLast10}/10 (≥4 ซ่อนเลข)`
         : '🟡 เหลือง • เฝ้าระวัง (ซ่อนเลข)';
     recSets = 0;
     recBudget = 0;
     defRec = `บังคับซ่อนตัวเลขทั้งหมด 100% (งบแนะนำ 0 บ.) — ${zoneEval.reason}`;
   } else {
-    cbTitle = `เขียวพร้อมลุย / PLAY (ความมั่นใจ ${liveWin7Analysis.confidencePercent}%)`;
-    cbBadge = `🟢 เขียวพร้อมลุย · ความมั่นใจ ${liveWin7Analysis.confidencePercent}%`;
+    cbTitle = `เขียวแท้พร้อมลุย / REAL GREEN (ความมั่นใจ ${liveWin7Analysis.confidencePercent}%)`;
+    cbBadge = `🟢 เขียวแท้พร้อมลุย · ความมั่นใจ ${liveWin7Analysis.confidencePercent}%`;
     recSets = 35;
     recBudget = stakePerDraw;
     defRec = `เดินหน้าวิน 7 หลัก [${liveWin7Analysis.win7Digits.join('-')}] แตก 3 ตัวโต๊ด 35 ชุด (ทุนชุดละ 1 บ. = ${stakePerDraw} บ./รอบ · อัตราจ่าย ${win7Backtest.toadPayoutRate} บ.)`;
@@ -4286,6 +4292,9 @@ export function evaluateMultiRegimeBacktest(
     isShadowSimulating: cbStatus === 'red_pause',
     doubleCountLast10: liveWin7Analysis.doubleCountLast10,
     isDoubleGuardActive: liveWin7Analysis.isDoubleGuardActive,
+    separationMargin: liveWin7Analysis.separationMargin,
+    eliminatedInPrev3D: liveWin7Analysis.eliminatedInPrev3D,
+    recent10HitCount: recent10Hits,
     confidencePercent: liveWin7Analysis.confidencePercent,
     hideNumbers: zoneEval.hideNumbers,
     recentNearMissCount,
@@ -4474,6 +4483,9 @@ export function build4DPredictionSummary(
   );
   const win7Backtest = backtest.win7Backtest;
   const cb = backtest.circuitBreaker;
+  if (typeof cb.recent10HitCount === 'number') {
+    win7Analysis.recent10HitCount = cb.recent10HitCount;
+  }
 
   // Override Win-7 core digits & 35 zero-last toad sets directly from the 3-Digit Elimination Engine
   const mergedFocusW6: Focus2DAndWin6Breakdown = {
@@ -4578,7 +4590,7 @@ export function build4DPredictionSummary(
         ? `🔴 แดง • CIRCUIT BREAKER ACTIVE (หลุดรอบเขียวครบ ${missStreakShown} รอบ งดแสดงตัวเลขทั้งหมด 100%)`
         : cb.status === 'yellow_nearmiss'
           ? `🟡 เหลือง • เฝ้าระวัง / ซ่อนเลขทั้งหมด 100% — ${cb.reason}`
-          : `🟢 เขียวพร้อมลุย (ความมั่นใจ ${win7Analysis.confidencePercent}%) · วิน 7 หลัก [${win7Analysis.win7Digits.join('-')}] ตัด 3 ตัวดับ [${win7Analysis.eliminated3Digits.join('-')}] · 3 ตัวโต๊ด 35 ชุด`,
+          : `🟢 เขียวแท้พร้อมลุย (ความมั่นใจ ${win7Analysis.confidencePercent}%) · วิน 7 หลัก [${win7Analysis.win7Digits.join('-')}] ตัด 3 ตัวดับ [${win7Analysis.eliminated3Digits.join('-')}] · 3 ตัวโต๊ด 35 ชุด`,
     generatedAt: new Date().toISOString(),
     latestDrawDateIso: freshness.latestDrawDateIso,
     latestDrawDateStr: freshness.latestDrawDateStr,

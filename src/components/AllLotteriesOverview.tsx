@@ -78,7 +78,7 @@ export const AllLotteriesOverview: React.FC<AllLotteriesOverviewProps> = ({
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">
             <span className="text-emerald-300 font-semibold">
-              เขียวพร้อมลุย: {counts.green}
+              เขียวแท้พร้อมลุย: {counts.green}
             </span>
             <span aria-hidden="true" className="text-slate-700">·</span>
             <span className="text-amber-300 font-semibold">
@@ -176,7 +176,7 @@ export const AllLotteriesOverview: React.FC<AllLotteriesOverviewProps> = ({
           const statusText = isRed
             ? `แดง · ซ่อนเลข (${greenMissShown})`
             : isGreen
-              ? `เขียว · มั่นใจ ${confPct}%`
+              ? `เขียวแท้ · มั่นใจ ${confPct}%`
               : isStaleLocked
                 ? 'เหลือง · ข้อมูลค้าง'
                 : isDoubleGuard
