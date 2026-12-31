@@ -50,7 +50,12 @@ export function renderLotteryCardToCanvas(
   const isYellow = cb.status === 'yellow_nearmiss';
   const hideNumbers = isRed || isYellow || Boolean(cb.hideNumbers);
   const greenMissShown = `${Math.max(2, cb.greenConsecutiveMisses ?? 2)}/2`;
-  const confPct = cb.confidencePercent ?? prediction.win7Analysis?.confidencePercent ?? 0;
+  const isMain4Set = prediction.systemMode === 'main4set' && Boolean(prediction.main4SetAnalysis);
+  const m4Info = prediction.main4SetAnalysis;
+  const confPct =
+    cb.confidencePercent ??
+    (isMain4Set ? m4Info?.confidencePercent : prediction.win7Analysis?.confidencePercent) ??
+    0;
 
   ctx.fillStyle = isRed
     ? 'rgba(136, 19, 55, 0.92)'
@@ -70,7 +75,9 @@ export function renderLotteryCardToCanvas(
     ? `🔴 แดง • CIRCUIT BREAKER ACTIVE (หลุดรอบเขียวครบ ${greenMissShown} งวด)`
     : isYellow
       ? `🟡 เหลือง • เฝ้าระวัง / ซ่อนตัวเลขทั้งหมด 100%`
-      : `🟢 เขียวแท้พร้อมลุย (ความมั่นใจ ${confPct}%) · วิน 7 หลัก 3 ตัวโต๊ด 35 ชุด`;
+      : isMain4Set
+        ? `🟢 เขียวแท้ (มั่นใจสูง ${confPct}%) · หวยชุด 4 ตัว (4 ชุด)`
+        : `🟢 เขียวแท้พร้อมลุย (ความมั่นใจ ${confPct}%) · วิน 7 หลัก 3 ตัวโต๊ด 35 ชุด`;
   ctx.fillText(statusHeadline, width / 2, cbY + 52);
 
   if (hideNumbers) {
@@ -132,7 +139,102 @@ export function renderLotteryCardToCanvas(
     return;
   }
 
-  // 2. กล่องเลขวิน 6 หลัก (Win-6 Core Block)
+  // 2. Main 6 Lotteries: หวยชุด 4 ตัว (4 ชุด) — A,B,C,D -> ABCD, CDAB, ACBD, DBCA
+  if (isMain4Set && m4Info) {
+    const abcdY = 310;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+    ctx.strokeStyle = '#10b981';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(74, abcdY, width - 148, 224, 22);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#34d399';
+    ctx.font = 'bold 28px "Prompt", sans-serif';
+    ctx.fillText('คัดเลขเด่น 4 ตัวหลัก (เรียงความมั่นใจ A → B → C → D)', width / 2, abcdY + 46);
+
+    const tileW = 180;
+    const tileGap = 24;
+    const totalW = tileW * 4 + tileGap * 3;
+    const startX = (width - totalW) / 2;
+    const labels = ['A (#1)', 'B (#2)', 'C (#3)', 'D (#4)'];
+
+    for (let i = 0; i < 4; i++) {
+      const tx = startX + i * (tileW + tileGap);
+      const ty = abcdY + 68;
+      const grad = ctx.createLinearGradient(tx, ty, tx + tileW, ty + 126);
+      grad.addColorStop(0, '#fef08a');
+      grad.addColorStop(1, '#eab308');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.roundRect(tx, ty, tileW, 126, 18);
+      ctx.fill();
+
+      ctx.fillStyle = '#422006';
+      ctx.font = 'bold 20px "Prompt", sans-serif';
+      ctx.fillText(labels[i], tx + tileW / 2, ty + 32);
+
+      ctx.fillStyle = '#020617';
+      ctx.font = 'bold 68px "JetBrains Mono", "Prompt", monospace';
+      ctx.fillText(m4Info.top4DigitsRanked[i], tx + tileW / 2, ty + 98);
+    }
+
+    const setsY = 562;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(74, setsY, width - 148, 360, 22);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#fde047';
+    ctx.font = 'bold 28px "Prompt", sans-serif';
+    ctx.fillText('หวยชุด 4 ตัว (4 ชุด): ABCD · CDAB · ACBD · DBCA', width / 2, setsY + 50);
+
+    const cardW = 400;
+    const cardH = 114;
+    const gapX = 36;
+    const gapY = 24;
+    const gridStartX = (width - (cardW * 2 + gapX)) / 2;
+    const gridStartY = setsY + 84;
+
+    m4Info.sets4.forEach((item, idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      const cx = gridStartX + col * (cardW + gapX);
+      const cy = gridStartY + row * (cardH + gapY);
+
+      ctx.fillStyle = 'rgba(234, 179, 8, 0.14)';
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(cx, cy, cardW, cardH, 16);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#fde047';
+      ctx.font = 'bold 20px "Prompt", sans-serif';
+      ctx.fillText(`ชุดที่ ${item.rank} (${item.pattern})`, cx + cardW / 2, cy + 34);
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 54px "JetBrains Mono", "Prompt", monospace';
+      ctx.fillText(item.number4D, cx + cardW / 2, cy + 92);
+    });
+
+    const footerY = 972;
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '22px "Prompt", sans-serif';
+    ctx.fillText(watermark, width / 2, footerY);
+
+    ctx.fillStyle = '#64748b';
+    ctx.font = '18px "Prompt", sans-serif';
+    ctx.fillText('คำเตือน: ข้อมูลนี้เป็นการคำนวณความน่าจะเป็นทางสถิติย้อนหลังเท่านั้น โปรดใช้วิจารณญาณ', width / 2, footerY + 36);
+    return;
+  }
+
+  // 2. กล่องเลขวิน 7 หลัก (Win-7 Core Block — Stock 15 Lotteries)
   const w6Y = 304;
   ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
   ctx.strokeStyle = '#10b981';

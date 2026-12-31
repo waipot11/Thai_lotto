@@ -50,7 +50,9 @@ export const LotteryCardModal: React.FC<LotteryCardModalProps> = ({
                 ? `🔴 การ์ดแจ้งเตือนสีแดง · ซ่อนตัวเลขทั้งหมด (${prediction.lotteryName})`
                 : prediction.circuitBreaker.status === 'yellow_nearmiss' || prediction.circuitBreaker.hideNumbers
                   ? `🟡 การ์ดแจ้งเตือนสีเหลือง · ซ่อนตัวเลขทั้งหมด (${prediction.lotteryName})`
-                  : `🟢 การ์ดรูปภาพแชร์ Facebook · วิน 7 หลัก 3 ตัวโต๊ด 35 ชุด (${prediction.lotteryName})`}
+                  : prediction.systemMode === 'main4set'
+                    ? `🟢 การ์ดหวยชุด 4 ตัว (4 ชุด) · (${prediction.lotteryName})`
+                    : `🟢 การ์ดรูปภาพแชร์ Facebook · วิน 7 หลัก 3 ตัวโต๊ด 35 ชุด (${prediction.lotteryName})`}
             </h3>
           </div>
           <button

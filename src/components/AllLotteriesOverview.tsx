@@ -73,7 +73,7 @@ export const AllLotteriesOverview: React.FC<AllLotteriesOverviewProps> = ({
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base sm:text-lg font-bold text-white">
-              สรุปสถานะรวมครบ {LOTTERY_4D_LIST.length} หวย (วิน 7 หลัก · 3 ตัวโต๊ด 35 ชุด)
+              สรุปสถานะรวมครบ {LOTTERY_4D_LIST.length} หวย (หวยหลัก 4 ชุด / หวยหุ้นวิน 7 หลัก)
             </h2>
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">
@@ -160,7 +160,13 @@ export const AllLotteriesOverview: React.FC<AllLotteriesOverviewProps> = ({
           const hideNumbers = isRed || isYellow || Boolean(cb.hideNumbers);
           const isStaleLocked = Boolean(pred.isDataStale && isYellow);
           const isDoubleGuard = Boolean(cb.isDoubleGuardActive && isYellow);
-          const confPct = cb.confidencePercent ?? pred.win7Analysis?.confidencePercent ?? 0;
+          const isMain4Set = item.category !== 'stock' || pred.systemMode === 'main4set';
+          const m4Info = pred.main4SetAnalysis;
+          const m4Bt = pred.main4SetBacktest;
+          const confPct =
+            cb.confidencePercent ??
+            (isMain4Set ? m4Info?.confidencePercent : pred.win7Analysis?.confidencePercent) ??
+            0;
           const greenMissShown = `${Math.max(2, cb.greenConsecutiveMisses ?? 2)}/2`;
           const coreDigits =
             pred.win7Analysis?.win7Digits ||
@@ -218,8 +224,20 @@ export const AllLotteriesOverview: React.FC<AllLotteriesOverviewProps> = ({
                 <StatusIcon className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${statusTextColor}`} />
               </div>
 
-              <div className={`text-[11px] font-bold ${statusTextColor}`}>
-                {statusText}
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <span className={`text-[11px] font-bold ${statusTextColor}`}>
+                  {statusText}
+                </span>
+              </div>
+
+              <div
+                className={`text-[9px] font-semibold px-1.5 py-0.5 rounded w-fit border ${
+                  isMain4Set
+                    ? 'bg-amber-500/15 border-amber-500/35 text-amber-200'
+                    : 'bg-indigo-500/15 border-indigo-500/35 text-indigo-200'
+                }`}
+              >
+                {isMain4Set ? 'หวยชุด 4 ตัว (4 ชุด)' : 'วิน 7 หลัก • โต๊ด 35'}
               </div>
 
               {hideNumbers ? (
@@ -231,12 +249,33 @@ export const AllLotteriesOverview: React.FC<AllLotteriesOverviewProps> = ({
                   }`}
                 >
                   {isRed
-                    ? `ซ่อนเลข 100% (หลุด ${greenMissShown})`
+                    ? `ซ่อนเลข 100% · งดเล่น (${greenMissShown})`
                     : isDoubleGuard
-                      ? 'ซ่อนเลข 100% (เบิ้ล/หามสูง)'
+                      ? 'ซ่อนเลข 100% · เบิ้ล/หามสูง'
                       : isStaleLocked
-                        ? 'ซ่อนเลข 100% (รอซิงค์ผล)'
-                        : 'ซ่อนเลข 100% (เฝ้าระวัง)'}
+                        ? 'ซ่อนเลข 100% · รอซิงค์ผล'
+                        : isMain4Set
+                          ? 'ซ่อนเลข 100% · งดเล่นรอบนี้'
+                          : 'ซ่อนเลข 100% · เฝ้าระวัง'}
+                </div>
+              ) : isMain4Set && m4Info ? (
+                <div className="space-y-1 pt-1 border-t border-slate-800/80">
+                  <div className="grid grid-cols-2 gap-1 font-mono text-[11px] font-bold text-amber-200">
+                    {m4Info.sets4.map((s) => (
+                      <span
+                        key={`${item.id}-${s.pattern}`}
+                        className="rounded bg-amber-500/10 border border-amber-500/30 px-1 py-0.5 text-center"
+                      >
+                        {s.number4D}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
+                    <span>เด่น {m4Info.top4DigitsRanked.join('-')}</span>
+                    <span className="text-emerald-300 font-semibold">
+                      เข้า {m4Bt?.greenHitRatePercent ?? 0}%
+                    </span>
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-0.5 pt-1 border-t border-slate-800/80">

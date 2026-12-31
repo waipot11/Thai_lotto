@@ -482,6 +482,125 @@ export interface AutoTuneResult {
   candidatesTested: number;
 }
 
+export type MarketSystemMode = 'main4set' | 'stock_win7';
+
+export type Main4SetHitTier =
+  | '4straight'
+  | '4toad'
+  | '3straight'
+  | '3toad'
+  | '2front'
+  | '2back';
+
+export interface Main4SetItem {
+  rank: number; // 1..4
+  pattern: 'ABCD' | 'CDAB' | 'ACBD' | 'DBCA';
+  number4D: string;
+}
+
+export interface Main4SetAnalysis {
+  marketId: Lottery4DType;
+  drawsAnalyzed: number;
+  targetDayOfWeek: string;
+  dayOfWeekEnabled: boolean;
+  dayOfWeekMode: DayOfWeekFactorMode;
+  effectiveWeights: Win7EngineWeights;
+  digitScores: Win7DigitScoreDetail[]; // sorted by rank 1..10
+  top4DigitsRanked: [string, string, string, string]; // [A, B, C, D]
+  sets4: Main4SetItem[]; // ABCD, CDAB, ACBD, DBCA
+  avgTop4Score: number;
+  scoreSpread: number;
+  separationMargin: number; // avgTop4 - avgBottom6
+  eliminatedInPrev4D: number; // how many of bottom 4 digits appeared in previous 4D
+  doubleCountLast10: number;
+  doubleDrawsLast10Total: number;
+  isDoubleGuardActive: boolean; // >= 4/10 doubles/hams/triples
+  overheatedDigits: string[];
+  confidencePercent: number;
+  latest4D: string;
+}
+
+export interface Main4SetHitEvaluation {
+  isHit: boolean;
+  bestTier: Main4SetHitTier | null;
+  matchedTiers: Main4SetHitTier[];
+  matchedSets: string[];
+  label: string;
+  payoutBaht: number;
+}
+
+export interface Main4SetZoneBreakdownRow {
+  zone: 'green' | 'yellow' | 'red' | 'all';
+  label: string;
+  roundsCount: number;
+  playedCount: number;
+  hitCount: number;
+  hitRatePercent: number;
+  stakeBaht: number;
+  payoutBaht: number;
+  netProfitBaht: number;
+  roiPercent: number;
+}
+
+export interface Main4SetBacktestAuditRow {
+  drawId: string;
+  drawDate: string;
+  dateIso: string;
+  dayOfWeek: string;
+  actual4D: string;
+  top4DigitsRanked: [string, string, string, string];
+  sets4: string[]; // [ABCD, CDAB, ACBD, DBCA]
+  zone: CircuitBreakerState;
+  zoneReason: string;
+  confidencePercent: number;
+  doubleCountLast10: number;
+  greenMissStreakAtDraw: number;
+  isShadowUnlockDraw: boolean;
+  isTheoreticalHit: boolean;
+  bestTier: Main4SetHitTier | null;
+  hitLabel: string;
+  isPlayed: boolean;
+  stakeBaht: number; // 480 in Green (4 sets x 120), 0 in Yellow/Red
+  payoutBaht: number;
+  netProfitBaht: number;
+  cumulativeGreenProfit: number;
+}
+
+export interface Main4SetBacktestSummary {
+  lotteryType: Lottery4DType;
+  requestedWindow: number;
+  totalEvaluated: number;
+  unitCostBaht: number; // 120 per set
+  stakePerRound: number; // 480 (4 x 120)
+  greenRounds: number;
+  greenHits: number;
+  greenHitRatePercent: number;
+  greenStakeBaht: number;
+  greenPayoutBaht: number;
+  greenNetProfitBaht: number;
+  greenRoiPercent: number;
+  allRoundsHits: number;
+  allRoundsHitRatePercent: number;
+  allRoundsNetProfitBaht: number;
+  savedLossBaht: number;
+  yellowRounds: number;
+  redRounds: number;
+  circuitBreakerTriggers: number;
+  shadowUnlocks: number;
+  currentGreenConsecutiveMisses: number;
+  currentIsCircuitBreakerActive: boolean;
+  currentIsShadowSimulating: boolean;
+  maxGreenConsecutiveMisses: number;
+  hitTierCounts: Record<Main4SetHitTier, number>; // across all evaluated rounds
+  greenHitTierCounts: Record<Main4SetHitTier, number>; // strictly within Green played rounds
+  zoneBreakdown: Main4SetZoneBreakdownRow[];
+  equityCurve: { index: number; label: string; cumulativeProfit: number; allCumulativeProfit: number }[];
+  auditRows: Main4SetBacktestAuditRow[];
+  weightsUsed: Win7EngineWeights;
+  dayOfWeekEnabled: boolean;
+  dayOfWeekMode: DayOfWeekFactorMode;
+}
+
 export interface FacebookConfig {
   isEnabled: boolean;
   pageId: string;
@@ -580,6 +699,7 @@ export interface Backtest4DReport {
   circuitBreaker: CircuitBreakerAnalysis;
   wheeling3DBacktest?: Wheeling3DBacktestSummary;
   win7Backtest?: Win7BacktestSummary;
+  main4SetBacktest?: Main4SetBacktestSummary;
   equityCurve: { index: number; label: string; cumulativeProfit: number }[];
   auditRows: Backtest4DAuditRow[];
 }
@@ -712,6 +832,9 @@ export interface AIPrediction4DResult {
   }[];
   stats: Positional4DStats;
   circuitBreaker: CircuitBreakerAnalysis;
+  systemMode?: MarketSystemMode;
+  main4SetAnalysis?: Main4SetAnalysis;
+  main4SetBacktest?: Main4SetBacktestSummary;
   win7Analysis?: Win7EngineAnalysis;
   win7Backtest?: Win7BacktestSummary;
   consistencyScore: number;

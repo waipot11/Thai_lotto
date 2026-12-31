@@ -172,7 +172,24 @@ export function formatTelegramSectionHtml(
     return lines.join('\n');
   }
 
-  // 🟢 Priority 3: GREEN — PLAY (Show full Win-7 & 35 zero-last toad sets)
+  // 🟢 Priority 3: GREEN — Dual System Output
+  if (pred.systemMode === 'main4set' && pred.main4SetAnalysis) {
+    const m4 = pred.main4SetAnalysis;
+    const m4Bt = pred.main4SetBacktest;
+    const m4HitPct = m4Bt?.greenHitRatePercent ?? 0;
+    const m4Window = m4Bt?.totalEvaluated ?? 200;
+    lines.push(`🟢 <b>เขียวแท้ (มั่นใจสูง ${m4.confidencePercent}%) · หวยชุด 4 ตัว (4 ชุด)</b>`);
+    lines.push(`📈 สถิติรอบเขียว (${m4Window} งวด): เข้า <b>${m4HitPct}%</b> · 4 ชุด (480 บ./รอบ)`);
+    lines.push('');
+    lines.push(`🏆 <b>เลขเด่น 4 ตัว (A-B-C-D):</b> <b>${escapeTelegramHtml(m4.top4DigitsRanked.join(' - '))}</b>`);
+    m4.sets4.forEach((s) => {
+      lines.push(`🎯 ชุดที่ ${s.rank} (${s.pattern}): <b>${escapeTelegramHtml(s.number4D)}</b>`);
+    });
+    lines.push(`📋 <b>คัดลอก 4 ชุด:</b>`);
+    lines.push(`<code>${escapeTelegramHtml(m4.sets4.map((s) => s.number4D).join(','))}</code>`);
+    return lines.join('\n');
+  }
+
   lines.push(`🟢 <b>เขียวแท้พร้อมลุย (ความมั่นใจ ${confidencePct}%)</b>`);
   lines.push(`📈 สถิติรอบเขียว (${btWindow} งวด): <b>${btGreenPct}%</b> · ทุน 35 บ./รอบ`);
 
@@ -231,6 +248,19 @@ export function formatFacebookCaptionText(
       '⛔ ซ่อนตัวเลขทั้งหมด 100% เพื่อป้องกันการลงทุนในรอบความเสี่ยงสูง',
       '━━━━━━━━━━━━━━',
       '📊 วิเคราะห์เชิงสถิติย้อนหลังเท่านั้น โปรดใช้วิจารณญาณ'
+    ].join('\n');
+  }
+
+  if (pred.systemMode === 'main4set' && pred.main4SetAnalysis) {
+    const m4 = pred.main4SetAnalysis;
+    return [
+      `🏆 ${name} · งวด ${drawDate}${cutoff ? ` (ปิดรับ ${cutoff})` : ''}`,
+      `🟢 เขียวแท้ (มั่นใจสูง ${m4.confidencePercent}%) · หวยชุด 4 ตัว (4 ชุด)`,
+      '━━━━━━━━━━━━━━',
+      `🏆 เลขเด่น A-B-C-D: ${m4.top4DigitsRanked.join(' - ')}`,
+      ...m4.sets4.map((s) => `🎯 ชุดที่ ${s.rank} (${s.pattern}): ${s.number4D}`),
+      '━━━━━━━━━━━━━━',
+      `📋 คัดลอก 4 ชุด: ${m4.sets4.map((s) => s.number4D).join(',')}`
     ].join('\n');
   }
 

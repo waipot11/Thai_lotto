@@ -71,6 +71,8 @@ export const BacktestingView: React.FC<BacktestingViewProps> = ({
   );
 
   const win7Bt = report.win7Backtest;
+  const m4Bt = report.main4SetBacktest;
+  const isMain4Set = Boolean(m4Bt);
   const cb = report.circuitBreaker;
 
   const handleRunAutoTune = () => {
@@ -316,8 +318,188 @@ export const BacktestingView: React.FC<BacktestingViewProps> = ({
         </div>
       </div>
 
-      {/* Win-7 3-Digit Toad (35 sets) 200-Draw Controls + Zone Accuracy Table + Auto-Tune */}
-      {win7Bt && (
+      {/* Main 6 Lotteries: หวยชุด 4 ตัว (4 ชุด) 6-Tier Walk-Forward Backtest */}
+      {isMain4Set && m4Bt && (
+        <div className="rounded-2xl bg-slate-900/85 border border-amber-500/35 p-5 sm:p-6 space-y-5">
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+            <div className="space-y-1">
+              <div className="text-xs font-semibold text-amber-300">
+                Strict No-Lookahead Walk-Forward · หวยชุด 4 ตัว (4 ชุด: ABCD · CDAB · ACBD · DBCA)
+              </div>
+              <h2 className="text-lg sm:text-xl font-bold text-white">
+                ผล Backtest หวยชุด 4 ตัว ({m4Bt.totalEvaluated} งวดล่าสุด) — นับเข้าทั้ง 6 ประเภทรางวัล
+              </h2>
+              <p className="text-xs text-slate-400">
+                นับว่า &ldquo;เข้า&rdquo; เมื่อผลรางวัลตรงกับ 4 ตัวตรง, 4 ตัวโต๊ด, 3 ตัวตรง, 3 ตัวโต๊ด, 2 ตัวหน้า หรือ 2 ตัวหลัง ของชุดใดชุดหนึ่งใน 4 ชุด · จำลองทุน {m4Bt.unitCostBaht} บ./ชุด ({m4Bt.stakePerRound} บ./รอบ)
+              </p>
+            </div>
+            <div className="text-xs font-mono tabular-nums text-amber-200 bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 shrink-0">
+              4ตรง: 120k · 3ตรง: 41k · 4/3โต๊ด: 5k · 2หน้า/หลัง: 1.7k
+            </div>
+          </div>
+
+          {/* KPI Strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 tabular-nums">
+            <div className="rounded-xl bg-emerald-950/30 border border-emerald-500/35 p-3.5">
+              <div className="text-[11px] text-emerald-300">อัตราเข้าเป้าโซนเขียวแท้ (มั่นใจสูง)</div>
+              <div className="text-xl font-extrabold font-mono text-emerald-300 mt-0.5">
+                {m4Bt.greenHitRatePercent}%
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5">
+                เข้า {m4Bt.greenHits}/{m4Bt.greenRounds} รอบเขียว
+              </div>
+            </div>
+            <div className="rounded-xl bg-amber-950/25 border border-amber-500/35 p-3.5">
+              <div className="text-[11px] text-amber-300">กำไร/ขาดทุนสุทธิโซนเขียว</div>
+              <div className={`text-xl font-extrabold font-mono mt-0.5 ${m4Bt.greenNetProfitBaht >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
+                {m4Bt.greenNetProfitBaht >= 0 ? '+' : ''}{m4Bt.greenNetProfitBaht.toLocaleString()} บ.
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5">
+                ROI {m4Bt.greenRoiPercent}% · ทุน {m4Bt.greenStakeBaht.toLocaleString()} บ.
+              </div>
+            </div>
+            <div className="rounded-xl bg-sky-950/30 border border-sky-500/35 p-3.5">
+              <div className="text-[11px] text-sky-300">ประหยัดทุนขาดทุน (vs เล่นทุกงวด)</div>
+              <div className={`text-xl font-extrabold font-mono mt-0.5 ${m4Bt.savedLossBaht >= 0 ? 'text-sky-300' : 'text-rose-300'}`}>
+                {m4Bt.savedLossBaht >= 0 ? '+' : ''}{m4Bt.savedLossBaht.toLocaleString()} บ.
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5">
+                เล่นทุกงวดเข้า {m4Bt.allRoundsHits}/{m4Bt.totalEvaluated} ({m4Bt.allRoundsHitRatePercent}%)
+              </div>
+            </div>
+            <div className="rounded-xl bg-rose-950/25 border border-rose-500/35 p-3.5">
+              <div className="text-[11px] text-rose-300">Circuit Breaker (2/2 รอบ)</div>
+              <div className="text-xl font-extrabold font-mono text-white mt-0.5">
+                {m4Bt.circuitBreakerTriggers} ครั้ง
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5">
+                ปลดล็อก Shadow {m4Bt.shadowUnlocks} ครั้ง
+              </div>
+            </div>
+          </div>
+
+          {/* 6-Tier Prize Breakdown */}
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 font-mono tabular-nums text-center">
+            {([
+              { id: '4straight', label: '4 ตัวตรง' },
+              { id: '4toad', label: '4 ตัวโต๊ด' },
+              { id: '3straight', label: '3 ตัวตรง' },
+              { id: '3toad', label: '3 ตัวโต๊ด' },
+              { id: '2front', label: '2 ตัวหน้า' },
+              { id: '2back', label: '2 ตัวหลัง' }
+            ] as const).map((tier) => (
+              <div key={tier.id} className="rounded-xl bg-slate-950/80 border border-slate-800 p-2.5 space-y-0.5">
+                <div className="text-[10px] font-sans text-slate-400">{tier.label}</div>
+                <div className="text-base font-extrabold text-amber-300">
+                  {m4Bt.hitTierCounts[tier.id]} ครั้ง
+                </div>
+                <div className="text-[10px] text-emerald-300">
+                  (เขียว {m4Bt.greenHitTierCounts[tier.id]})
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Zone Accuracy Comparison Table */}
+          <div className="overflow-x-auto rounded-xl border border-slate-800">
+            <table className="w-full text-xs text-left tabular-nums">
+              <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th className="py-2.5 px-3 font-semibold">โซนความเสี่ยง</th>
+                  <th className="py-2.5 px-3 text-right font-semibold">จำนวนรอบ</th>
+                  <th className="py-2.5 px-3 text-right font-semibold">ลงเงินจริง</th>
+                  <th className="py-2.5 px-3 text-right font-semibold">เข้าเป้า (6 เกณฑ์)</th>
+                  <th className="py-2.5 px-3 text-right font-semibold">ความแม่นยำ</th>
+                  <th className="py-2.5 px-3 text-right font-semibold">ทุนรวม</th>
+                  <th className="py-2.5 px-3 text-right font-semibold">ผลตอบแทน</th>
+                  <th className="py-2.5 px-3 text-right font-semibold">กำไร/ขาดทุนสุทธิ</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/80 font-mono">
+                {m4Bt.zoneBreakdown.map((row) => (
+                  <tr
+                    key={row.zone}
+                    className={
+                      row.zone === 'green'
+                        ? 'bg-emerald-950/20 text-emerald-100'
+                        : row.zone === 'yellow'
+                          ? 'bg-amber-950/15 text-amber-100'
+                          : row.zone === 'red'
+                            ? 'bg-rose-950/15 text-rose-100'
+                            : 'bg-slate-950/40 text-slate-200 font-semibold'
+                    }
+                  >
+                    <td className="py-2.5 px-3 font-sans font-semibold whitespace-nowrap">{row.label}</td>
+                    <td className="py-2.5 px-3 text-right">{row.roundsCount}</td>
+                    <td className="py-2.5 px-3 text-right">{row.playedCount}</td>
+                    <td className="py-2.5 px-3 text-right">{row.hitCount}</td>
+                    <td className="py-2.5 px-3 text-right font-bold">{row.hitRatePercent}%</td>
+                    <td className="py-2.5 px-3 text-right">{row.stakeBaht.toLocaleString()} บ.</td>
+                    <td className="py-2.5 px-3 text-right">{row.payoutBaht.toLocaleString()} บ.</td>
+                    <td
+                      className={`py-2.5 px-3 text-right font-bold ${
+                        row.netProfitBaht > 0
+                          ? 'text-emerald-300'
+                          : row.netProfitBaht < 0
+                            ? 'text-rose-300'
+                            : 'text-slate-400'
+                      }`}
+                    >
+                      {row.netProfitBaht > 0 ? '+' : ''}{row.netProfitBaht.toLocaleString()} บ. ({row.roiPercent}%)
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Audit Rows for Main 4-Set System */}
+          <div className="overflow-x-auto max-h-80 overflow-y-auto rounded-xl border border-slate-800">
+            <table className="w-full text-xs text-left tabular-nums">
+              <thead className="sticky top-0 bg-slate-950 text-slate-400 border-b border-slate-800 z-10">
+                <tr>
+                  <th className="py-2 px-3 font-semibold">งวดวันที่</th>
+                  <th className="py-2 px-3 font-semibold">ผล 4D จริง</th>
+                  <th className="py-2 px-3 font-semibold">เด่น A-B-C-D / 4 ชุด</th>
+                  <th className="py-2 px-3 font-semibold">โซน</th>
+                  <th className="py-2 px-3 font-semibold">ผลตรวจ</th>
+                  <th className="py-2 px-3 text-right font-semibold">สุทธิ</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/70">
+                {m4Bt.auditRows.slice(0, 60).map((row) => (
+                  <tr key={row.drawId} className="hover:bg-slate-950/60">
+                    <td className="py-2 px-3 whitespace-nowrap text-slate-300">{row.drawDate}</td>
+                    <td className="py-2 px-3 font-mono font-bold text-amber-300">{row.actual4D}</td>
+                    <td className="py-2 px-3 font-mono text-[11px] text-slate-200">
+                      <span className="text-sky-300 mr-1.5">[{row.top4DigitsRanked.join('-')}]</span>
+                      {row.sets4.join(' · ')}
+                    </td>
+                    <td className="py-2 px-3 whitespace-nowrap font-semibold">
+                      {row.zone === 'normal' ? (
+                        <span className="text-emerald-300">เขียวแท้</span>
+                      ) : row.zone === 'red_pause' ? (
+                        <span className="text-rose-300">แดง (งด)</span>
+                      ) : (
+                        <span className="text-amber-300">เหลือง (งด)</span>
+                      )}
+                    </td>
+                    <td className={`py-2 px-3 ${row.isTheoreticalHit ? 'text-emerald-300 font-semibold' : 'text-slate-400'}`}>
+                      {row.hitLabel}
+                    </td>
+                    <td className={`py-2 px-3 text-right font-mono font-bold ${row.netProfitBaht > 0 ? 'text-emerald-300' : row.netProfitBaht < 0 ? 'text-rose-300' : 'text-slate-500'}`}>
+                      {row.netProfitBaht > 0 ? '+' : ''}{row.netProfitBaht.toLocaleString()} บ.
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Win-7 3-Digit Toad (35 sets) 200-Draw Controls + Zone Accuracy Table + Auto-Tune (Stock 15 Lotteries) */}
+      {!isMain4Set && win7Bt && (
         <div className="rounded-2xl bg-slate-900/85 border border-slate-800 p-5 sm:p-6 space-y-5">
           <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-slate-800 pb-4">
             <div className="space-y-1">
