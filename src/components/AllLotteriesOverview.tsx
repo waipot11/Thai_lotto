@@ -8,7 +8,7 @@ import {
   ShieldAlert,
   TrendingUp
 } from 'lucide-react';
-import { LOTTERY_4D_LIST } from '../data/lottery4DDatabase';
+import { LOTTERY_4D_LIST, isMain4SetLotteryNameOrId } from '../data/lottery4DDatabase';
 import { AIPrediction4DResult, Lottery4DType } from '../types/lottery';
 
 interface AllLotteriesOverviewProps {
@@ -73,7 +73,7 @@ export const AllLotteriesOverview: React.FC<AllLotteriesOverviewProps> = ({
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base sm:text-lg font-bold text-white">
-              สรุปสถานะรวมครบ {LOTTERY_4D_LIST.length} หวย (หวยหลัก 4 ชุด / หวยหุ้นวิน 7 หลัก)
+              สรุปสถานะรวมครบ {LOTTERY_4D_LIST.length} หวย (หวยหลัก 4 ชุด / หวยหุ้นวิน 8 หลัก)
             </h2>
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">
@@ -160,16 +160,22 @@ export const AllLotteriesOverview: React.FC<AllLotteriesOverviewProps> = ({
           const hideNumbers = isRed || isYellow || Boolean(cb.hideNumbers);
           const isStaleLocked = Boolean(pred.isDataStale && isYellow);
           const isDoubleGuard = Boolean(cb.isDoubleGuardActive && isYellow);
-          const isMain4Set = item.category !== 'stock' || pred.systemMode === 'main4set';
+          const isMain4Set =
+            item.category !== 'stock' ||
+            pred.systemMode === 'main4set' ||
+            isMain4SetLotteryNameOrId(item.id, pred.lotteryName || item.name);
           const m4Info = pred.main4SetAnalysis;
           const m4Bt = pred.main4SetBacktest;
           const confPct =
             cb.confidencePercent ??
             (isMain4Set ? m4Info?.confidencePercent : pred.win7Analysis?.confidencePercent) ??
             0;
-          const greenMissShown = `${Math.max(2, cb.greenConsecutiveMisses ?? 2)}/2`;
+          const cbThreshold = cb.circuitBreakerThreshold ?? (isMain4Set ? 6 : 2);
+          const greenMissShown = `${Math.max(cbThreshold, cb.greenConsecutiveMisses ?? cbThreshold)}/${cbThreshold}`;
           const coreDigits =
+            pred.win7Analysis?.win7Ranked ||
             pred.win7Analysis?.win7Digits ||
+            pred.focus2DAndWin6.win6CoreDigitsRanked ||
             pred.focus2DAndWin6.win7CoreDigits ||
             pred.focus2DAndWin6.win6CoreDigits;
 
@@ -237,7 +243,7 @@ export const AllLotteriesOverview: React.FC<AllLotteriesOverviewProps> = ({
                     : 'bg-indigo-500/15 border-indigo-500/35 text-indigo-200'
                 }`}
               >
-                {isMain4Set ? 'หวยชุด 4 ตัว (4 ชุด)' : 'วิน 7 หลัก • โต๊ด 35'}
+                {isMain4Set ? 'หวยชุด 4 ตัว (4 ชุด)' : 'วิน 8 หลัก • โต๊ด 56'}
               </div>
 
               {hideNumbers ? (
@@ -283,7 +289,7 @@ export const AllLotteriesOverview: React.FC<AllLotteriesOverviewProps> = ({
                     {coreDigits.join('-')}
                   </div>
                   <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
-                    <span>โต๊ด 35</span>
+                    <span>โต๊ด 56</span>
                     <span className="text-emerald-300 font-semibold">
                       {pred.win7Backtest?.greenHitRatePercent ?? 0}%
                     </span>

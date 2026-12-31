@@ -38,6 +38,7 @@ import {
 import { copyTextSafely } from '../utils/clipboard';
 import { renderLotteryCardToCanvas } from '../utils/canvasCard';
 import { formatFacebookCaptionText } from '../utils/telegramFormat';
+import { isMain4SetLotteryNameOrId } from '../utils/main4SetEngine';
 
 interface DashboardViewProps {
   prediction: AIPrediction4DResult;
@@ -84,8 +85,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const isRedPause = cb.status === 'red_pause';
   const isYellowGuard = cb.status === 'yellow_nearmiss';
   const hideNumbers = isRedPause || isYellowGuard || Boolean(cb.hideNumbers);
-  const greenMissShown = `${Math.max(2, cb.greenConsecutiveMisses ?? 2)}/2`;
   const isMain4Set = prediction.systemMode === 'main4set' && Boolean(prediction.main4SetAnalysis);
+  const isMain4SetMarket =
+    prediction.systemMode === 'main4set' ||
+    isMain4SetLotteryNameOrId(prediction.lotteryType, prediction.lotteryName);
+  const cbThreshold = cb.circuitBreakerThreshold ?? (isMain4SetMarket ? 6 : 2);
+  const greenMissShown = `${Math.max(cbThreshold, cb.greenConsecutiveMisses ?? cbThreshold)}/${cbThreshold}`;
   const m4Info = prediction.main4SetAnalysis;
   const m4Bt = prediction.main4SetBacktest;
   const win7Info = prediction.win7Analysis;
@@ -103,6 +108,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [budgetSetsCount, setBudgetSetsCount] = useState<BudgetSetCountOption>(3);
 
   const [copiedFocus2D, setCopiedFocus2D] = useState(false);
+  const [copiedFocus20, setCopiedFocus20] = useState(false);
   const [copiedWin6Toad20, setCopiedWin6Toad20] = useState(false);
   const [copiedWin6Two30, setCopiedWin6Two30] = useState(false);
   const [copiedWin6Straight, setCopiedWin6Straight] = useState(false);
@@ -204,7 +210,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     const canvas = document.createElement('canvas');
     const cardFooter = isMain4Set
       ? 'AI หวยหลัก 6 ตลาด · หวยชุด 4 ตัว (4 ชุด)'
-      : 'AI หวยหุ้น · วิน 7 หลัก 3 ตัวโต๊ด 35 ชุด';
+      : 'AI หวยหุ้น · วิน 8 หลัก 3 ตัวโต๊ด 56 ชุด';
     renderLotteryCardToCanvas(canvas, prediction, cardFooter);
     const link = document.createElement('a');
     link.download = `fb-card-${prediction.lotteryType}-${prediction.drawDateIso}.png`;
@@ -221,7 +227,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     try {
       await onRecalculateStats?.();
       setRecalcNotice(
-        `คำนวณสถิติย้อนหลัง ${w3Bt?.totalEvaluated ?? 200} งวดใหม่เรียบร้อย (เกณฑ์ชุดหลักจริง: เด่น 2 ตัว 10 หาง หรือ โต๊ด 35 ชุด)`
+        `คำนวณสถิติย้อนหลัง ${w3Bt?.totalEvaluated ?? 200} งวดใหม่เรียบร้อย (เกณฑ์หวยหุ้น: วิน 8 หลัก โต๊ด 56 ชุด · จุดคุ้มทุน 37.33%)`
       );
       setTimeout(() => setRecalcNotice(null), 5000);
     } finally {
@@ -356,13 +362,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     : 'bg-indigo-500/15 border-indigo-500/40 text-indigo-200'
                 }`}
               >
-                {isMain4Set ? 'หวยชุด 4 ตัว (4 ชุด)' : 'หวยหุ้น · วิน 7 หลัก (โต๊ด 35 ชุด)'}
+                {isMain4Set ? 'หวยชุด 4 ตัว (4 ชุด)' : 'หวยหุ้น · วิน 8 หลัก (โต๊ด 56 ชุด)'}
               </span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
               {isMain4Set
                 ? 'หวยชุด 4 ตัว (4 ชุด) — คัดเลขเด่น 4 ตัวหลัก (A, B, C, D)'
-                : 'วิน 7 หลัก & 3 ตัวโต๊ด 35 ชุด (ระบบหวยหุ้น)'}
+                : 'วิน 8 หลัก & 3 ตัวโต๊ด 56 ชุด (ระบบหวยหุ้น)'}
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 max-w-3xl">
               {prediction.narrative}
@@ -397,7 +403,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               className="px-4 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs sm:text-sm font-medium flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <Download className="w-4 h-4 text-amber-400" />
-              <span>{isMain4Set ? 'แชร์การ์ด 4 ชุด' : 'แชร์การ์ดวิน 7'}</span>
+              <span>{isMain4Set ? 'แชร์การ์ด 4 ชุด' : 'แชร์การ์ดวิน 8'}</span>
             </button>
           </div>
         </div>
@@ -529,7 +535,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* Centerpiece Grid: Left (Focus 2D + Win-6 Core) | Right (Portfolio Status 3-Draw Guard) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          {/* Left: ชุดวิน 7 หลัก 3 ตัวโต๊ด 35 ชุด (บังคับซ่อนทั้งหมด 100% ทั้งโซนเหลืองและโซนแดง) */}
+          {/* Left: ชุดวิน 8 หลัก 3 ตัวโต๊ด 56 ชุด / หวยชุด 4 ตัว 4 ชุด (บังคับซ่อนทั้งหมด 100% ทั้งโซนเหลืองและโซนแดง) */}
           <div className="lg:col-span-7 bg-slate-950/70 border border-slate-800 rounded-2xl p-5 sm:p-6 flex flex-col justify-between space-y-5">
             {hideNumbers ? (
               <div className="flex-1 flex flex-col items-center justify-center text-center py-10 px-4 space-y-4">
@@ -570,7 +576,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         : 'CIRCUIT BREAKER ACTIVE: ระบบจำลองผลเบื้องหลังทุกงวด และจะปลดล็อกกลับมาทันทีเมื่อรอบจำลองเข้าเป้า 3 ตัวโต๊ดอย่างน้อย 1 รอบ'
                       : isMain4Set
                         ? 'งดเล่นรอบนี้: ระบบบังคับซ่อนชุดตัวเลข 4 ชุดทั้งหมด 100% เพื่อแสดงเฉพาะรอบที่ผ่านเกณฑ์เขียวแท้ (มั่นใจสูง) เท่านั้น'
-                        : 'ระบบบังคับซ่อนทั้งเลข 7 หลักและชุด 35 ตัวโต๊ดเหมือนโซนแดง เพื่อป้องกันการลงทุนในรอบความเสี่ยงสูง (งบแนะนำ 0 บาท)'}
+                        : 'ระบบงดแสดงเลข 8 หลักและชุด 56 ตัวโต๊ด เพื่อป้องกันการลงทุนในรอบที่มีความเสี่ยงสูง (งบแนะนำ 0 บาท)'}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
@@ -709,51 +715,56 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <div className="flex items-center gap-2 text-sm font-semibold text-emerald-300">
                   <Target className="w-4 h-4 shrink-0" />
                   <span>
-                    🟢 เขียวแท้พร้อมลุย (มั่นใจ {cb.confidencePercent ?? win7Info?.confidencePercent ?? 0}%) · วิน 7 หลัก 3 ตัวโต๊ด 35 ชุด
+                    🟢 เขียวแท้พร้อมลุย (มั่นใจ {cb.confidencePercent ?? win7Info?.confidencePercent ?? 0}%) · วิน 8 หลัก 3 ตัวโต๊ด 56 ชุด
                   </span>
                 </div>
                 {win7Info && (
                   <span className="text-xs font-mono text-slate-400">
-                    ตัด 3 ตัวดับ: <strong className="text-rose-300">{win7Info.eliminated3Digits.join(' · ')}</strong>
+                    ตัด 2 ตัวดับ: <strong className="text-rose-300">{win7Info.eliminated3Digits.join(' · ')}</strong>
                   </span>
                 )}
               </div>
 
-              {/* 7 Golden Win-7 Digits */}
-              <div className="grid grid-cols-7 gap-1.5 sm:gap-2.5 font-mono tabular-nums">
-                {(win7Info?.win7Digits || focusW6.win7CoreDigits || focusW6.win6CoreDigits).map((dg) => (
+              {/* 8 Golden Win-8 Digits (Ranked Highest Score -> Lowest) */}
+              <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5 sm:gap-2 font-mono tabular-nums">
+                {(win7Info?.win7Ranked || win7Info?.win7Digits || focusW6.win6CoreDigitsRanked || focusW6.win7CoreDigits || focusW6.win6CoreDigits).map((dg, idx) => (
                   <div
-                    key={`hero-w7-${dg}`}
-                    className="h-12 sm:h-16 rounded-xl flex items-center justify-center text-xl sm:text-3xl font-extrabold bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 border border-amber-300 shadow-sm"
+                    key={`hero-w8-${dg}`}
+                    className={`h-12 sm:h-14 rounded-xl flex flex-col items-center justify-center font-extrabold border shadow-sm ${
+                      idx < 6
+                        ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 border-amber-300'
+                        : 'bg-gradient-to-b from-amber-500/80 to-amber-600/80 text-slate-950 border-amber-400/70'
+                    }`}
                   >
-                    {dg}
+                    <span className="text-xl sm:text-2xl leading-none">{dg}</span>
+                    <span className="text-[9px] font-bold opacity-75 leading-none mt-0.5">#{idx + 1}</span>
                   </div>
                 ))}
               </div>
             </div>
 
-            {/* Pure 7x5 Grid of 35 3-Digit Toad Sets (zero-last) */}
+            {/* Pure 8x7 Grid of 56 3-Digit Toad Sets (zero-last) */}
             <div className="pt-4 border-t border-slate-800 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-semibold text-amber-300">
-                  3 ตัวโต๊ด 35 ชุด (เรียงเลข 0 ไว้ตำแหน่งสุดท้ายเสมอ)
+                  3 ตัวโต๊ด 56 ชุด (เรียงเลข 0 ไว้ตำแหน่งสุดท้ายเสมอ · ทุน 56 บ. จ่าย 150 บ. · จุดคุ้มทุน 37.33%)
                 </span>
                 {prediction.win7Backtest && (
                   <span className="font-mono text-slate-300 tabular-nums">
                     รอบเขียว ({prediction.win7Backtest.greenRounds}/{prediction.win7Backtest.totalEvaluated} งวด):{' '}
-                    <strong className="text-emerald-300">
+                    <strong className={prediction.win7Backtest.greenHitRatePercent >= 37.33 ? 'text-emerald-300' : 'text-amber-300'}>
                       {prediction.win7Backtest.greenHitRatePercent}%
                     </strong>
                   </span>
                 )}
               </div>
 
-              <div className="grid grid-cols-5 sm:grid-cols-7 gap-1.5 sm:gap-2 font-mono tabular-nums">
+              <div className="grid grid-cols-4 sm:grid-cols-7 lg:grid-cols-8 gap-1.5 font-mono tabular-nums">
                 {(focusW6.win7Toad35Sets || focusW6.win6Toad20Sets).map((set3, idx) => (
                   <div
                     key={`hero-toad-${set3}`}
-                    className={`py-2 px-1 rounded-lg border text-center text-sm sm:text-base font-extrabold tracking-wider ${
-                      idx < 7
+                    className={`py-1.5 px-1 rounded-lg border text-center text-xs sm:text-sm font-extrabold tracking-wider ${
+                      idx < 8
                         ? 'bg-amber-500/15 border-amber-400/60 text-amber-200'
                         : 'bg-slate-900 border-slate-700/80 text-white'
                     }`}
@@ -763,12 +774,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 ))}
               </div>
 
+              {win7Info?.focus20Sets && win7Info.focus20Sets.length === 20 && (
+                <div className="pt-3 border-t border-slate-800/80 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-orange-300">
+                      🔥 ชุดคัดเน้น 20 ชุด (จาก 6 ตัวเด่นแรก: {(win7Info.win7Ranked || win7Info.win7Digits).slice(0, 6).join('-')})
+                    </span>
+                    <span className="text-[11px] text-slate-400">
+                      ทางเลือกลดต้นทุน · ทุน 20 บ./รอบ
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5 font-mono tabular-nums">
+                    {win7Info.focus20Sets.map((set3) => (
+                      <div
+                        key={`hero-f20-${set3}`}
+                        className="py-1 px-1 rounded-md border bg-orange-500/10 border-orange-400/45 text-orange-200 text-center text-xs font-extrabold tracking-wider"
+                      >
+                        {set3}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() =>
                     handleCopyGroup(
-                      (focusW6.win7Toad35Sets || focusW6.win6Toad20Sets).join(','),
+                      (focusW6.win7Toad35Sets || focusW6.win6Toad20Sets).join(' '),
                       setCopiedWin6Toad20
                     )
                   }
@@ -776,9 +810,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 >
                   {copiedWin6Toad20 ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>
-                    {copiedWin6Toad20 ? 'คัดลอก 35 ชุดแล้ว!' : 'คัดลอกโต๊ด 35 ชุด'}
+                    {copiedWin6Toad20 ? 'คัดลอก 56 ชุดแล้ว!' : 'คัดลอกโต๊ด 56 ชุด'}
                   </span>
                 </button>
+
+                {win7Info?.focus20Sets && win7Info.focus20Sets.length === 20 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopyGroup(win7Info.focus20Sets!.join(' '), setCopiedFocus20)
+                    }
+                    className="px-3.5 py-2 rounded-xl bg-orange-500/20 hover:bg-orange-500/30 border border-orange-400/50 text-orange-200 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    {copiedFocus20 ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>
+                      {copiedFocus20 ? 'คัดลอก 20 ชุดแล้ว!' : '🔥 คัดลอกชุดเน้น 20 ชุด'}
+                    </span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -815,7 +864,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   {cbVisual.icon}
                   <div className="space-y-1 min-w-0">
                     <div className={`text-xs font-semibold ${cbVisual.label}`}>
-                      สถานะ 3 โซน (เขียว: PLAY · เหลือง/แดง: ซ่อนตัวเลข 100% · CB {cb.greenConsecutiveMisses ?? 0}/2)
+                      สถานะ 3 โซน (เขียว: PLAY · เหลือง/แดง: ซ่อนตัวเลข 100% · CB {cb.greenConsecutiveMisses ?? 0}/{cbThreshold})
                     </div>
                     <div className={`text-base font-extrabold ${cbVisual.title}`}>
                       {cb.statusTitle}
@@ -832,7 +881,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <div className="flex items-center justify-between text-[11px] text-slate-300">
                   <span>ผล 3 งวดล่าสุด (ใหม่ → เก่า) · เบิ้ล/หาม {cb.doubleCountLast10 ?? 0}/10</span>
                   <span className="font-mono tabular-nums font-semibold">
-                    CB รอบเขียว {cb.greenConsecutiveMisses ?? 0}/2 งวด
+                    CB รอบเขียว {cb.greenConsecutiveMisses ?? 0}/{cbThreshold} งวด
                   </span>
                 </div>
                 <div className="grid grid-cols-3 gap-2 font-mono tabular-nums text-xs">
@@ -998,7 +1047,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <span>W3 Markov: {(win7Info.effectiveWeights.w3MarkovCoOccur * 100).toFixed(0)}%</span>
                     <span>W4 กำลังวัน: {(win7Info.effectiveWeights.w4DayOfWeek * 100).toFixed(0)}%</span>
                     <span className={win7Info.isDoubleGuardActive ? 'text-amber-300 font-bold' : 'text-emerald-300'}>
-                      เบิ้ล/หาม 10 งวดล่าสุด: {win7Info.doubleCountLast10}/{win7Info.doubleDrawsLast10Total} (เกณฑ์ ≤3)
+                      เบิ้ล/หาม 10 งวดล่าสุด: {win7Info.doubleCountLast10}/{win7Info.doubleDrawsLast10Total} (เกณฑ์ ≤2)
                     </span>
                   {!isMain4Set && win7Info && typeof win7Info.separationMargin === 'number' && (
                     <span
@@ -1014,12 +1063,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   )}
                   {!isMain4Set && win7Info && typeof win7Info.eliminatedInPrev3D === 'number' && (
                     <span className={win7Info.eliminatedInPrev3D <= 1 ? 'text-emerald-300' : 'text-amber-300 font-bold'}>
-                      ดับชนงวดก่อน: {win7Info.eliminatedInPrev3D}/3 (เกณฑ์ ≤1)
+                      ดับชนงวดก่อน: {win7Info.eliminatedInPrev3D}/2 (เกณฑ์ ≤1)
                     </span>
                   )}
                   {!isMain4Set && win7Info && typeof win7Info.recent10HitCount === 'number' && (
-                    <span className={win7Info.recent10HitCount >= 2 ? 'text-emerald-300' : 'text-amber-300 font-bold'}>
-                      เข้า 10 งวด: {win7Info.recent10HitCount}/10 (เกณฑ์ ≥2)
+                    <span className={win7Info.recent10HitCount >= 4 ? 'text-emerald-300' : 'text-amber-300 font-bold'}>
+                      เข้า 10 งวด: {win7Info.recent10HitCount}/10 ({win7Info.recent10HitCount * 10}% · คุ้มทุน 37.33%)
                     </span>
                   )}
                   </div>

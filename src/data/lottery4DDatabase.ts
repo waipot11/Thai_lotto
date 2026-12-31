@@ -44,6 +44,7 @@ import {
   runWin7WalkForwardBacktest
 } from '../utils/win7Engine.ts';
 import {
+  MAIN_4SET_CIRCUIT_BREAKER_THRESHOLD,
   MAIN_4SET_MIN_CONFIDENCE,
   MAIN_4SET_STAKE_PER_ROUND,
   MAIN_4SET_UNIT_COST_BAHT,
@@ -52,11 +53,13 @@ import {
   evaluateMain4SetHit,
   evaluateMain4SetStrictZone,
   isMain4SetLottery,
+  isMain4SetLotteryNameOrId,
   runMain4SetWalkForwardBacktest
 } from '../utils/main4SetEngine.ts';
 
 export {
   DEFAULT_WIN7_WEIGHTS,
+  MAIN_4SET_CIRCUIT_BREAKER_THRESHOLD,
   MAIN_4SET_MIN_CONFIDENCE,
   MAIN_4SET_STAKE_PER_ROUND,
   MAIN_4SET_UNIT_COST_BAHT,
@@ -68,6 +71,7 @@ export {
   evaluateMain4SetStrictZone,
   evaluateStrictThreeZone,
   isMain4SetLottery,
+  isMain4SetLotteryNameOrId,
   runMain4SetWalkForwardBacktest,
   runWin7WalkForwardBacktest
 };
@@ -148,7 +152,7 @@ export const LOTTERY_4D_META_MAP: Record<Lottery4DType, Lottery4DMeta> = {
   },
   baac: {
     id: 'baac',
-    name: 'สลาก ธ.ก.ส. (วิน 4 ตัว แตก 3 ตัว)',
+    name: 'สลาก ธ.ก.ส. (หวยชุด 4 ตัว • 4 ชุด)',
     shortName: 'หวย ธ.ก.ส.',
     countryCode: 'TH',
     countryName: 'ประเทศไทย',
@@ -160,13 +164,13 @@ export const LOTTERY_4D_META_MAP: Record<Lottery4DType, Lottery4DMeta> = {
     autoFetchTimeLabel: '10:50 น.',
     autoFetchTimeMinutes: 10 * 60 + 50,
     defaultDaysBeforeDraw: 1,
-    strictParsingRule: 'ใช้เลขท้าย 4 ตัว (และ 3 ตัวท้าย) ของรางวัลที่ 1 สลาก ธ.ก.ส. 7 หลัก สำหรับระบบวิน 4 ตัวแตก 3 ตัว',
+    strictParsingRule: 'ใช้เลขท้าย 4 ตัว (และ 3 ตัวท้าย) ของรางวัลที่ 1 สลาก ธ.ก.ส. 7 หลัก สำหรับระบบหวยชุด 4 ตัว (4 ชุด)',
     searchQueryHint: 'ผลสลาก ธ.ก.ส. รางวัลที่ 1 ย้อนหลัง ล่าสุด',
     accentColor: 'teal'
   },
   gsb: {
     id: 'gsb',
-    name: 'สลากออมสิน (วิน 4 ตัว แตก 3 ตัว)',
+    name: 'สลากออมสิน (หวยชุด 4 ตัว • 4 ชุด)',
     shortName: 'หวยออมสิน',
     countryCode: 'TH',
     countryName: 'ประเทศไทย',
@@ -2455,7 +2459,7 @@ function computeAvoidDigitsByPosition(
       positionLabel: positionNames[posIdx],
       avoidDigits,
       lowestProbStats,
-      rationale: `${positionNames[posIdx]} เลี่ยง ${picked.map((x) => `${x.digit} (${x.probPct}%)`).join(' · ')} (คัดเฉพาะนอกชุดวิน 7 หลัก)`
+      rationale: `${positionNames[posIdx]} เลี่ยง ${picked.map((x) => `${x.digit} (${x.probPct}%)`).join(' · ')} (คัดเฉพาะนอกชุดวิน 8 หลัก)`
     };
   });
 
@@ -3773,7 +3777,7 @@ export function generateConfidenceWeightedSniper4D(
     win5Doubles5Sets,
     win6FilteredStraightSets,
     avoidDigitsByPosition,
-    summaryNote: `โฟกัส 2 ตัวเด่น (กลับหน้า-หลัง): ${combinedFocus2DPairs.map((p) => p.straightPair).join(' · ')} | วิน 7 หลัก [${win6CoreDigits.join('-')}] (ออกบ่อย 5 งวด: ${hot4Digits.join('-')} + ค้างนาน 10 งวด: ${overdue2Digits.join('-')})`
+    summaryNote: `โฟกัส 2 ตัวเด่น (กลับหน้า-หลัง): ${combinedFocus2DPairs.map((p) => p.straightPair).join(' · ')} | วิน ${win6CoreDigits.length} หลัก [${win6CoreDigits.join('-')}] (ออกบ่อย 5 งวด: ${hot4Digits.join('-')} + ค้างนาน 10 งวด: ${overdue2Digits.join('-')})`
   };
 
   return {
@@ -4323,7 +4327,7 @@ export function evaluateMultiRegimeBacktest(
       cbBadge = `🔴 แดง • งดเล่น (${m4Eval.greenMissStreakDisplay} งวด)`;
       recSets = 0;
       recBudget = 0;
-      defRec = `งดเล่นรอบนี้ (งบ 0 บ.) — หลุดรอบเขียวครบ ${m4Eval.greenMissStreakDisplay} รอบ ระบบซ่อนชุดตัวเลข 4 ชุดทั้งหมด 100% รอจำลองเบื้องหลังเข้าเป้าอย่างน้อย 1 รอบจึงปลดล็อก`;
+      defRec = `งดเล่นรอบนี้ (งบ 0 บ.) — ระบบงดแสดงเลขเด่น 4 หลักและหวยชุด 4 ชุด และจะปลดล็อกอัตโนมัติเมื่อรอบจำลองกลับมาเข้าเป้าหวยชุด (4 ตัว/3 ตัว/2 ตัวหน้า-หลัง) อย่างน้อย 1 รอบ`;
     } else if (cbStatus === 'yellow_nearmiss') {
       cbTitle = `เหลือง • งดเล่นรอบนี้ / ซ่อนเลข (หวยชุด 4 ตัว)`;
       cbBadge = freshnessForCb.isDataStale
@@ -4376,7 +4380,7 @@ export function evaluateMultiRegimeBacktest(
       cbBadge = freshnessForCb.isDataStale
         ? '🟡 เหลือง • ข้อมูลค้าง (ซ่อนเลข)'
         : liveWin7Analysis.isDoubleGuardActive
-          ? `🟡 เหลือง • เบิ้ล/หาม ${liveWin7Analysis.doubleCountLast10}/10 (≥4 ซ่อนเลข)`
+          ? `🟡 เหลือง • เบิ้ล/หาม ${liveWin7Analysis.doubleCountLast10}/10 (≥3 ซ่อนเลข)`
           : '🟡 เหลือง • เฝ้าระวัง (ซ่อนเลข)';
       recSets = 0;
       recBudget = 0;
@@ -4384,9 +4388,9 @@ export function evaluateMultiRegimeBacktest(
     } else {
       cbTitle = `เขียวแท้พร้อมลุย / REAL GREEN (ความมั่นใจ ${liveWin7Analysis.confidencePercent}%)`;
       cbBadge = `🟢 เขียวแท้พร้อมลุย · ความมั่นใจ ${liveWin7Analysis.confidencePercent}%`;
-      recSets = 35;
+      recSets = 56;
       recBudget = stakePerDraw;
-      defRec = `เดินหน้าวิน 7 หลัก [${liveWin7Analysis.win7Digits.join('-')}] แตก 3 ตัวโต๊ด 35 ชุด (ทุนชุดละ 1 บ. = ${stakePerDraw} บ./รอบ · อัตราจ่าย ${win7Backtest.toadPayoutRate} บ.)`;
+      defRec = `เดินหน้าวิน 8 หลัก [${liveWin7Analysis.win7Digits.join('-')}] แตก 3 ตัวโต๊ด 56 ชุด (ทุนชุดละ 1 บ. = ${stakePerDraw} บ./รอบ · อัตราจ่าย ${win7Backtest.toadPayoutRate} บ. · กำไรสุทธิ +${win7Backtest.toadPayoutRate - stakePerDraw} บ. · จุดคุ้มทุน 37.33%)`;
       cbBackupToad = liveWin7Analysis.toad35Sets.slice(0, 6);
     }
   }
@@ -4397,7 +4401,7 @@ export function evaluateMultiRegimeBacktest(
     statusBadgeText: cbBadge,
     consecutiveMisses: cbMisses,
     greenConsecutiveMisses: cbMisses,
-    circuitBreakerThreshold: 2,
+    circuitBreakerThreshold: isMain4Set ? MAIN_4SET_CIRCUIT_BREAKER_THRESHOLD : 2,
     isShadowSimulating: cbStatus === 'red_pause',
     doubleCountLast10: cbDoubleCount,
     isDoubleGuardActive: cbDoubleActive,
@@ -4613,7 +4617,7 @@ export function build4DPredictionSummary(
     win7Analysis.recent10HitCount = cb.recent10HitCount;
   }
 
-  // Override Win-7 core digits & 35 zero-last toad sets directly from the 3-Digit Elimination Engine
+  // Override Stock Win-8 core digits & 56 zero-last toad sets directly from the 2-Digit Elimination Engine
   const mergedFocusW6: Focus2DAndWin6Breakdown = {
     ...sniperData.focus2DAndWin6,
     win6CoreDigits: win7Analysis.win7Digits,
@@ -4623,11 +4627,11 @@ export function build4DPredictionSummary(
     win6Toad20Sets: win7Analysis.toad35Sets,
     win6LowestStatDigit: win7Analysis.win7Ranked[win7Analysis.win7Ranked.length - 1] || '',
     win6DigitStats: win7Analysis.digitScores
-      .slice(0, 7)
+      .slice(0, 8)
       .map((d) => ({ digit: d.digit, score: d.finalScore, rank: d.rank })),
     summaryNote: cb.hideNumbers
       ? cb.defensiveRecommendation
-      : `วิน 7 หลัก [${win7Analysis.win7Digits.join('-')}] (ตัด 3 ตัวดับ: ${win7Analysis.eliminated3Digits.join('-')}) · 3 ตัวโต๊ด 35 ชุด · ความมั่นใจ ${win7Analysis.confidencePercent}%`
+      : `วิน 8 หลัก [${win7Analysis.win7Digits.join('-')}] (ตัด 2 ตัวดับ: ${win7Analysis.eliminated3Digits.join('-')}) · 3 ตัวโต๊ด 56 ชุด · ความมั่นใจ ${win7Analysis.confidencePercent}%`
   };
 
   const wheeling3DBacktest: Wheeling3DBacktestSummary = backtest.wheeling3DBacktest || {
@@ -4678,7 +4682,8 @@ export function build4DPredictionSummary(
   };
 
   const freshness = evaluateDrawsFreshness(validDraws, lotteryType);
-  const missStreakShown = `${Math.max(2, cb.greenConsecutiveMisses ?? 2)}/2`;
+  const cbThreshold = cb.circuitBreakerThreshold ?? (isMain4Set ? MAIN_4SET_CIRCUIT_BREAKER_THRESHOLD : 2);
+  const missStreakShown = `${Math.max(cbThreshold, cb.greenConsecutiveMisses ?? cbThreshold)}/${cbThreshold}`;
 
   return {
     lotteryType,
@@ -4723,7 +4728,7 @@ export function build4DPredictionSummary(
           ? `🟡 เหลือง • งดเล่นรอบนี้ / ซ่อนเลขทั้งหมด 100% — ${cb.reason}`
           : isMain4Set && main4SetAnalysis
             ? `🟢 เขียวแท้ (มั่นใจสูง ${main4SetAnalysis.confidencePercent}%) · หวยชุด 4 ตัว (4 ชุด): ${main4SetAnalysis.sets4.map((s) => s.number4D).join(' · ')} (A-B-C-D: ${main4SetAnalysis.top4DigitsRanked.join('-')})`
-            : `🟢 เขียวแท้พร้อมลุย (ความมั่นใจ ${win7Analysis.confidencePercent}%) · วิน 7 หลัก [${win7Analysis.win7Digits.join('-')}] ตัด 3 ตัวดับ [${win7Analysis.eliminated3Digits.join('-')}] · 3 ตัวโต๊ด 35 ชุด`,
+            : `🟢 เขียวแท้พร้อมลุย (ความมั่นใจ ${win7Analysis.confidencePercent}%) · วิน 8 หลัก [${win7Analysis.win7Digits.join('-')}] ตัด 2 ตัวดับ [${win7Analysis.eliminated3Digits.join('-')}] · 3 ตัวโต๊ด 56 ชุด`,
     generatedAt: new Date().toISOString(),
     latestDrawDateIso: freshness.latestDrawDateIso,
     latestDrawDateStr: freshness.latestDrawDateStr,

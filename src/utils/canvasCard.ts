@@ -1,4 +1,5 @@
 import { AIPrediction4DResult } from '../types/lottery';
+import { isMain4SetLotteryNameOrId } from './main4SetEngine';
 
 export function renderLotteryCardToCanvas(
   canvas: HTMLCanvasElement,
@@ -49,8 +50,12 @@ export function renderLotteryCardToCanvas(
   const isRed = cb.status === 'red_pause';
   const isYellow = cb.status === 'yellow_nearmiss';
   const hideNumbers = isRed || isYellow || Boolean(cb.hideNumbers);
-  const greenMissShown = `${Math.max(2, cb.greenConsecutiveMisses ?? 2)}/2`;
   const isMain4Set = prediction.systemMode === 'main4set' && Boolean(prediction.main4SetAnalysis);
+  const isMain4SetMarket =
+    prediction.systemMode === 'main4set' ||
+    isMain4SetLotteryNameOrId(prediction.lotteryType, prediction.lotteryName);
+  const cbThreshold = cb.circuitBreakerThreshold ?? (isMain4SetMarket ? 6 : 2);
+  const greenMissShown = `${Math.max(cbThreshold, cb.greenConsecutiveMisses ?? cbThreshold)}/${cbThreshold}`;
   const m4Info = prediction.main4SetAnalysis;
   const confPct =
     cb.confidencePercent ??
@@ -77,7 +82,7 @@ export function renderLotteryCardToCanvas(
       ? `🟡 เหลือง • เฝ้าระวัง / ซ่อนตัวเลขทั้งหมด 100%`
       : isMain4Set
         ? `🟢 เขียวแท้ (มั่นใจสูง ${confPct}%) · หวยชุด 4 ตัว (4 ชุด)`
-        : `🟢 เขียวแท้พร้อมลุย (ความมั่นใจ ${confPct}%) · วิน 7 หลัก 3 ตัวโต๊ด 35 ชุด`;
+        : `🟢 เขียวแท้พร้อมลุย (ความมั่นใจ ${confPct}%) · วิน 8 หลัก 3 ตัวโต๊ด 56 ชุด`;
   ctx.fillText(statusHeadline, width / 2, cbY + 52);
 
   if (hideNumbers) {
@@ -110,7 +115,11 @@ export function renderLotteryCardToCanvas(
 
     ctx.fillStyle = isRed ? '#fecdd3' : '#fde68a';
     ctx.font = '23px "Prompt", sans-serif';
-    const rawReason = cb.reason || 'ระบบซ่อนเลข 7 หลักและชุด 35 ตัวโต๊ดชั่วคราว';
+    const rawReason =
+      cb.reason ||
+      (isMain4Set
+        ? 'ระบบงดแสดงเลขเด่น 4 หลักและหวยชุด 4 ชุดชั่วคราว'
+        : 'ระบบงดแสดงเลข 8 หลักและชุด 56 ตัวโต๊ดชั่วคราว');
     const reasonLine1 = rawReason.slice(0, 48);
     const reasonLine2 = rawReason.slice(48, 96);
     ctx.fillText(reasonLine1, width / 2, alertBoxY + 325);
@@ -122,8 +131,12 @@ export function renderLotteryCardToCanvas(
     ctx.font = '21px "Prompt", sans-serif';
     ctx.fillText(
       isRed
-        ? 'ระบบจำลองผลเบื้องหลังทุกงวด และจะปลดล็อกเมื่อเข้าเป้าอย่างน้อย 1 รอบ'
-        : 'งบแนะนำ 0 บาท · รอจนกว่าสัญญาณตลาดจะผ่านเกณฑ์เขียวแท้พร้อมลุย',
+        ? isMain4Set
+          ? 'ปลดล็อกเมื่อรอบจำลองเข้าเป้าหวยชุด (4/3/2 หน้า-หลัง) อย่างน้อย 1 รอบ'
+          : 'ระบบจำลองผลเบื้องหลังทุกงวด และจะปลดล็อกเมื่อเข้าเป้าอย่างน้อย 1 รอบ'
+        : isMain4Set
+          ? 'งดแสดงเลขเด่น 4 หลักและหวยชุด 4 ชุด เพื่อป้องกันความเสี่ยงสูง'
+          : 'งบแนะนำ 0 บาท · รอจนกว่าสัญญาณตลาดจะผ่านเกณฑ์เขียวแท้พร้อมลุย',
       width / 2,
       alertBoxY + 430
     );
@@ -234,7 +247,7 @@ export function renderLotteryCardToCanvas(
     return;
   }
 
-  // 2. กล่องเลขวิน 7 หลัก (Win-7 Core Block — Stock 15 Lotteries)
+  // 2. กล่องเลขวิน 8 หลัก (Win-8 Core Block — Stock 15 Lotteries)
   const w6Y = 304;
   ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
   ctx.strokeStyle = '#10b981';
@@ -246,17 +259,23 @@ export function renderLotteryCardToCanvas(
 
   ctx.fillStyle = '#34d399';
   ctx.font = 'bold 28px "Prompt", sans-serif';
-  ctx.fillText('เลขวิน 7 หลัก (3 ตัวโต๊ด 35 ชุด เพียวๆ)', width / 2, w6Y + 46);
+  ctx.fillText('เลขวิน 8 หลัก (3 ตัวโต๊ด 56 ชุด • คุ้มทุน 37.33%)', width / 2, w6Y + 46);
 
-  const win7Digits = focusW6?.win7CoreDigits || focusW6?.win6CoreDigits || [];
-  const tileW = 112;
+  const win8Digits =
+    prediction.win7Analysis?.win7Ranked ||
+    prediction.win7Analysis?.win7Digits ||
+    focusW6?.win6CoreDigitsRanked ||
+    focusW6?.win7CoreDigits ||
+    focusW6?.win6CoreDigits ||
+    [];
+  const tileW = 96;
   const tileGap = 14;
-  const totalWin7W = tileW * 7 + tileGap * 6;
-  const startWin7X = (width - totalWin7W) / 2;
+  const totalWin8W = tileW * 8 + tileGap * 7;
+  const startWin8X = (width - totalWin8W) / 2;
 
-  for (let i = 0; i < 7; i++) {
-    const dg = win7Digits[i] ?? '-';
-    const tx = startWin7X + i * (tileW + tileGap);
+  for (let i = 0; i < 8; i++) {
+    const dg = win8Digits[i] ?? '-';
+    const tx = startWin8X + i * (tileW + tileGap);
     const ty = w6Y + 68;
 
     const tileGrad = ctx.createLinearGradient(tx, ty, tx + tileW, ty + 124);
@@ -269,11 +288,11 @@ export function renderLotteryCardToCanvas(
     ctx.fill();
 
     ctx.fillStyle = '#020617';
-    ctx.font = 'bold 60px "JetBrains Mono", "Prompt", monospace';
-    ctx.fillText(dg, tx + tileW / 2, ty + 82);
+    ctx.font = 'bold 54px "JetBrains Mono", "Prompt", monospace';
+    ctx.fillText(dg, tx + tileW / 2, ty + 80);
   }
 
-  // 3. กล่องตาราง 3 ตัวโต๊ด 35 ชุด (7×5 · เรียงเลข 0 ไว้ท้ายเสมอ)
+  // 3. กล่องตาราง 3 ตัวโต๊ด 56 ชุด (8×7 · เรียงเลข 0 ไว้ท้ายเสมอ)
   const p5Y = 556;
   ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
   ctx.strokeStyle = '#facc15';
@@ -289,37 +308,37 @@ export function renderLotteryCardToCanvas(
     : '';
   ctx.fillStyle = '#fde047';
   ctx.font = 'bold 26px "Prompt", sans-serif';
-  ctx.fillText(`3 ตัวโต๊ด 35 ชุด (เรียงเลข 0 ท้าย)${toadPctText}`, width / 2, p5Y + 46);
+  ctx.fillText(`3 ตัวโต๊ด 56 ชุด (เรียงเลข 0 ท้าย)${toadPctText}`, width / 2, p5Y + 42);
 
-  const toad35 = focusW6?.win7Toad35Sets || focusW6?.win6Toad20Sets || [];
-  const cols = 7;
-  const rows = 5;
-  const cellW = 114;
-  const cellH = 48;
-  const cellGapX = 12;
-  const cellGapY = 12;
+  const toad56 = focusW6?.win7Toad35Sets || focusW6?.win6Toad20Sets || [];
+  const cols = 8;
+  const rows = 7;
+  const cellW = 100;
+  const cellH = 34;
+  const cellGapX = 10;
+  const cellGapY = 8;
   const gridTotalW = cols * cellW + (cols - 1) * cellGapX;
   const startGridX = (width - gridTotalW) / 2;
-  const startGridY = p5Y + 68;
+  const startGridY = p5Y + 64;
 
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const idx = r * cols + c;
-      const val = toad35[idx] || '---';
+      const val = toad56[idx] || '---';
       const cx = startGridX + c * (cellW + cellGapX);
       const cy = startGridY + r * (cellH + cellGapY);
 
       ctx.fillStyle = r === 0 ? 'rgba(234, 179, 8, 0.16)' : '#1e293b';
       ctx.strokeStyle = r === 0 ? '#facc15' : 'rgba(148, 163, 184, 0.35)';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.roundRect(cx, cy, cellW, cellH, 10);
+      ctx.roundRect(cx, cy, cellW, cellH, 8);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = r === 0 ? '#fef08a' : '#f8fafc';
-      ctx.font = 'bold 27px "JetBrains Mono", "Prompt", monospace';
-      ctx.fillText(val, cx + cellW / 2, cy + 33);
+      ctx.font = 'bold 21px "JetBrains Mono", "Prompt", monospace';
+      ctx.fillText(val, cx + cellW / 2, cy + 24);
     }
   }
 

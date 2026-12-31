@@ -445,7 +445,7 @@ export default function App() {
       <footer className="border-t border-slate-900 bg-slate-950 py-8 px-4 text-center text-xs text-slate-500">
         <div className="max-w-7xl mx-auto space-y-2">
           <p className="text-slate-400">
-            ระบบวิเคราะห์สถิติและคัดกรองหวยชุด 4 ตัว &amp; วินเลข 7 หลักเป็น 3 ตัว (Pure Math Quant System · ลาวพัฒนา · มาเลย์ 4D · ฮานอย/เวียดนาม · รัฐบาลไทย · ธ.ก.ส. · ออมสิน)
+            ระบบวิเคราะห์สถิติและคัดกรองหวยชุด 4 ตัว &amp; วินเลข 8 หลักเป็น 3 ตัว (Pure Math Quant System · ลาวพัฒนา · มาเลย์ 4D · ฮานอย/เวียดนาม · รัฐบาลไทย · ธ.ก.ส. · ออมสิน)
           </p>
           <p className="text-slate-500">
             แอปพลิเคชันนี้จัดทำขึ้นเพื่อการวิเคราะห์ข้อมูลทางสถิติและความบันเทิงเท่านั้น ไม่สนับสนุนการพนันและไม่สามารถรับประกันผลรางวัลในอนาคตได้

@@ -13,6 +13,16 @@ import {
   Win7ZoneBreakdownRow
 } from '../types/lottery';
 
+export const STOCK_WIN8_DIGITS_COUNT = 8;
+export const STOCK_WIN8_ELIM_COUNT = 2;
+export const STOCK_WIN8_TOAD_SETS_COUNT = 56; // C(8,3) = 56
+export const STOCK_WIN8_STAKE_PER_ROUND = 56;
+export const STOCK_WIN8_PAYOUT_RATE = 150;
+export const STOCK_WIN8_NET_PROFIT_ON_HIT = STOCK_WIN8_PAYOUT_RATE - STOCK_WIN8_STAKE_PER_ROUND; // 94
+export const STOCK_WIN8_BREAK_EVEN_PERCENT = 37.33; // 56 / 150 * 100
+export const STOCK_WIN8_MIN_RECENT10_HITS = 4; // 4/10 = 40.0% > 37.33%
+export const STOCK_WIN8_MAX_DOUBLE_LAST10 = 2; // strict low double/ham trend (<= 2/10)
+
 export const DEFAULT_WIN7_WEIGHTS: Win7EngineWeights = {
   w1Momentum: 0.4,
   w2GapReversion: 0.3,
@@ -124,7 +134,7 @@ function normalizeMinMaxTo100(values: number[]): number[] {
 }
 
 /**
- * Pure-Math 3-Digit Elimination Engine for Win-7 (C(7,3) = 35 zero-last 3-digit toad sets).
+ * Pure-Math 2-Digit Elimination Engine for Stock Win-8 (C(8,3) = 56 zero-last 3-digit toad sets).
  * Input `priorDrawsNewestFirst` MUST strictly contain draws BEFORE the target draw (no lookahead).
  * Analyzes up to the most recent 500 draws of that specific market independently.
  */
@@ -347,25 +357,26 @@ export function computeWin7EliminationAnalysis(
   details.sort((a, b) => b.finalScore - a.finalScore || b.momentumScore - a.momentumScore || Number(a.digit) - Number(b.digit));
   details.forEach((d, idx) => {
     d.rank = idx + 1;
-    d.isEliminated = idx >= 7;
+    d.isEliminated = idx >= STOCK_WIN8_DIGITS_COUNT;
   });
 
-  const win7Ranked = details.slice(0, 7).map((d) => d.digit);
-  const win7Digits = [...win7Ranked].sort((a, b) => Number(a) - Number(b));
-  const eliminated3Digits = details.slice(7).map((d) => d.digit);
+  const win7Ranked = details.slice(0, STOCK_WIN8_DIGITS_COUNT).map((d) => d.digit);
+  // Strictly ranked highest statistical score -> lowest (never ascending default 1-8 order)
+  const win7Digits = [...win7Ranked];
+  const eliminated3Digits = details.slice(STOCK_WIN8_DIGITS_COUNT).map((d) => d.digit);
   const overheatedDigits = details.filter((d) => d.isOverheated).map((d) => d.digit);
 
-  // Compute C(7,3) = 35 non-repeating zero-last toad sets, ranked by sum of final scores
+  // Compute C(8,3) = 56 non-repeating zero-last toad sets, ranked by sum of final scores
   const scoreMap = new Map<string, number>();
   details.forEach((d) => scoreMap.set(d.digit, d.finalScore));
 
   const toadScored: { toad3: string; score: number }[] = [];
-  for (let i = 0; i < win7Digits.length; i++) {
-    for (let j = i + 1; j < win7Digits.length; j++) {
-      for (let k = j + 1; k < win7Digits.length; k++) {
-        const a = win7Digits[i];
-        const b = win7Digits[j];
-        const c = win7Digits[k];
+  for (let i = 0; i < win7Ranked.length; i++) {
+    for (let j = i + 1; j < win7Ranked.length; j++) {
+      for (let k = j + 1; k < win7Ranked.length; k++) {
+        const a = win7Ranked[i];
+        const b = win7Ranked[j];
+        const c = win7Ranked[k];
         const toad3 = formatThreeDigitToadZeroLast(a, b, c);
         const s = (scoreMap.get(a) || 0) + (scoreMap.get(b) || 0) + (scoreMap.get(c) || 0);
         toadScored.push({ toad3, score: s });
@@ -375,22 +386,40 @@ export function computeWin7EliminationAnalysis(
   toadScored.sort((x, y) => y.score - x.score || x.toad3.localeCompare(y.toad3));
   const toad35Sets = toadScored.map((x) => x.toad3);
 
-  // Strength & flatness metrics
-  const top7Sum = details.slice(0, 7).reduce((acc, d) => acc + d.finalScore, 0);
-  const avgTop7Score = Math.round((top7Sum / 7) * 10) / 10;
+  // Compute C(6,3) = 20 focused toad sets from the TOP 6 highest-scoring digits
+  const top6Ranked = win7Ranked.slice(0, 6);
+  const focus20Scored: { toad3: string; score: number }[] = [];
+  for (let i = 0; i < top6Ranked.length; i++) {
+    for (let j = i + 1; j < top6Ranked.length; j++) {
+      for (let k = j + 1; k < top6Ranked.length; k++) {
+        const a = top6Ranked[i];
+        const b = top6Ranked[j];
+        const c = top6Ranked[k];
+        const toad3 = formatThreeDigitToadZeroLast(a, b, c);
+        const s = (scoreMap.get(a) || 0) + (scoreMap.get(b) || 0) + (scoreMap.get(c) || 0);
+        focus20Scored.push({ toad3, score: s });
+      }
+    }
+  }
+  focus20Scored.sort((x, y) => y.score - x.score || x.toad3.localeCompare(y.toad3));
+  const focus20Sets = focus20Scored.map((x) => x.toad3);
+
+  // Strength & flatness metrics (top 8 vs bottom 2 cut digits)
+  const top8Sum = details.slice(0, STOCK_WIN8_DIGITS_COUNT).reduce((acc, d) => acc + d.finalScore, 0);
+  const avgTop7Score = Math.round((top8Sum / STOCK_WIN8_DIGITS_COUNT) * 10) / 10;
   const maxScore = details[0]?.finalScore ?? 50;
   const minScore = details[9]?.finalScore ?? 50;
   const scoreSpread = Math.round((maxScore - minScore) * 10) / 10;
-  const elimAvg = details.slice(7).reduce((acc, d) => acc + d.finalScore, 0) / 3;
+  const elimAvg = details.slice(STOCK_WIN8_DIGITS_COUNT).reduce((acc, d) => acc + d.finalScore, 0) / STOCK_WIN8_ELIM_COUNT;
   const separationMargin = Math.round(Math.max(0, avgTop7Score - elimAvg) * 10) / 10;
 
-  // How many of the 3 eliminated digits appeared in the immediately previous 3D draw
+  // How many of the 2 eliminated digits appeared in the immediately previous 3D draw
   const latest3DStr = tops3[0] || '';
   const eliminatedInPrev3D = latest3DStr
     ? eliminated3Digits.filter((d) => latest3DStr.includes(d)).length
     : 0;
 
-  // Double/Triple Anomaly Guard: check last 10 draws (>= 4/10 triggers Yellow guard)
+  // Strict Double/Triple Anomaly Guard: check last 10 draws (>= 3/10 triggers Yellow guard)
   const last10Window = Math.min(10, n);
   let doubleCountLast10 = 0;
   for (let i = 0; i < last10Window; i++) {
@@ -398,11 +427,11 @@ export function computeWin7EliminationAnalysis(
       doubleCountLast10 += 1;
     }
   }
-  const isDoubleGuardActive = doubleCountLast10 > 3;
+  const isDoubleGuardActive = doubleCountLast10 > STOCK_WIN8_MAX_DOUBLE_LAST10;
 
-  // Recalibrated deterministic confidence (30% - 92%) peaking inside the empirical sweet spot
-  // Penalizes weak OR over-concentrated avgTop7 (>= 64), flat OR over-extended sepMargin (>= 36),
-  // elevated double/ham/triple counts (>= 4/10), and eliminated digits hot in previous draw (>= 2/3).
+  // Recalibrated deterministic confidence (30% - 92%) peaking inside the Win-8 sweet spot
+  // Penalizes weak OR over-concentrated avgTop8, flat OR over-extended sepMargin,
+  // elevated double/ham/triple counts (>= 3/10), and both cut digits hot in previous draw (2/2).
   const minAvg = weights.yellowAvgScoreThreshold;
   const maxAvg = weights.yellowMaxAvgScoreThreshold ?? 64;
   const minSep = weights.yellowMinSeparation ?? 18;
@@ -434,19 +463,15 @@ export function computeWin7EliminationAnalysis(
     doubleCountLast10 <= 1
       ? 6
       : doubleCountLast10 === 2
-        ? 3
-        : doubleCountLast10 === 3
-          ? 0
-          : -Math.min(22, 10 + (doubleCountLast10 - 3) * 4.5);
+        ? 2
+        : -Math.min(22, 10 + (doubleCountLast10 - 2) * 4.5);
 
   const elimTerm =
     eliminatedInPrev3D === 0
       ? 8
       : eliminatedInPrev3D === 1
-        ? 2
-        : eliminatedInPrev3D === 2
-          ? -12
-          : -24;
+        ? 1
+        : -20;
 
   const rawConf = 58 + avgTerm + sepTerm + doubleTerm + elimTerm;
   const confidencePercent = Math.round(Math.max(30, Math.min(92, rawConf)));
@@ -463,6 +488,7 @@ export function computeWin7EliminationAnalysis(
     win7Ranked,
     eliminated3Digits,
     toad35Sets,
+    focus20Sets,
     avgTop7Score,
     scoreSpread,
     separationMargin,
@@ -526,17 +552,19 @@ export function evaluateStrictThreeZone(
     };
   }
 
-  // Priority 2: YELLOW — Safety Lock (stale data) + Empirical Real Green Guard
+  // Priority 2: YELLOW — Safety Lock (stale data) + Strict Win-8 Real Green Guard
   const yellowReasons: string[] = [];
   if (state.isDataStale) {
     yellowReasons.push('ข้อมูลผลรางวัลล่าสุดค้าง (กรุณาซิงค์ผลล่าสุดก่อน)');
   }
   if (analysis.isDoubleGuardActive) {
-    yellowReasons.push(`พบแนวโน้มเลขเบิ้ล/หาม/ตองสูง (${analysis.doubleCountLast10}/${analysis.doubleDrawsLast10Total} งวดล่าสุด ≥4/10)`);
+    yellowReasons.push(
+      `พบแนวโน้มเลขเบิ้ล/หาม/ตองสูง (${analysis.doubleCountLast10}/${analysis.doubleDrawsLast10Total} งวดล่าสุด ≥${STOCK_WIN8_MAX_DOUBLE_LAST10 + 1}/10)`
+    );
   }
   if (analysis.avgTop7Score < w.yellowAvgScoreThreshold) {
     yellowReasons.push(
-      `คะแนนเฉลี่ย 7 ตัวเด่นต่ำกว่าเกณฑ์ (${analysis.avgTop7Score} < ${w.yellowAvgScoreThreshold})`
+      `คะแนนเฉลี่ย 8 ตัวเด่นต่ำกว่าเกณฑ์ (${analysis.avgTop7Score} < ${w.yellowAvgScoreThreshold})`
     );
   } else if (analysis.avgTop7Score >= maxAvg) {
     yellowReasons.push(
@@ -559,13 +587,17 @@ export function evaluateStrictThreeZone(
   }
   if (elimPrev >= 2) {
     yellowReasons.push(
-      `เลขดับชนผล 3 ตัวบนงวดล่าสุดสูง (${elimPrev}/3 ตัว)`
+      `เลขดับ 2 ตัวชนผล 3 ตัวบนงวดล่าสุดครบ (${elimPrev}/2 ตัว)`
     );
   }
-  if (state.hasRecent10History && (state.recent10Hits ?? 0) < 2) {
-    yellowReasons.push(
-      `โมเมนตัมตลาดเย็น (เข้า 10 งวดล่าสุดเพียง ${state.recent10Hits ?? 0}/10 < 2)`
-    );
+  if (state.hasRecent10History) {
+    const r10Hits = state.recent10Hits ?? 0;
+    const r10Pct = r10Hits * 10;
+    if (r10Hits < STOCK_WIN8_MIN_RECENT10_HITS) {
+      yellowReasons.push(
+        `สถิติย้อนหลัง 10 งวดต่ำกว่าจุดคุ้มทุน ${STOCK_WIN8_BREAK_EVEN_PERCENT}% (เข้า ${r10Hits}/10 = ${r10Pct}%)`
+      );
+    }
   }
 
   if (yellowReasons.length > 0) {
@@ -578,19 +610,22 @@ export function evaluateStrictThreeZone(
   }
 
   // Priority 3: GREEN — REAL GREEN (PLAY)
-  const hits10Note = state.hasRecent10History ? ` · 10งวดเข้า ${state.recent10Hits ?? 0}/10` : '';
+  const hits10Note = state.hasRecent10History
+    ? ` · 10งวดเข้า ${state.recent10Hits ?? 0}/10 (${(state.recent10Hits ?? 0) * 10}% > ${STOCK_WIN8_BREAK_EVEN_PERCENT}%)`
+    : '';
   return {
     zone: 'normal',
-    reason: `ผ่านเกณฑ์เขียวแท้ครบทุกข้อ (เฉลี่ย ${analysis.avgTop7Score} · Sep ${sep} · เบิ้ล/หาม ${analysis.doubleCountLast10}/10 · ดับชนงวดก่อน ${elimPrev}/3${hits10Note} · มั่นใจ ${analysis.confidencePercent}%)`,
+    reason: `ผ่านเกณฑ์เขียวแท้ครบทุกข้อ (เฉลี่ย 8 ตัว ${analysis.avgTop7Score} · Sep ${sep} · เบิ้ล/หาม ${analysis.doubleCountLast10}/10 · ดับชนงวดก่อน ${elimPrev}/2${hits10Note} · มั่นใจ ${analysis.confidencePercent}%)`,
     hideNumbers: false,
     greenMissStreakDisplay: `${missCount}/2`
   };
 }
 
 /**
- * Strict No-Lookahead 200-Draw Walk-Forward Backtest for Win-7 3-Digit Toad (35 sets).
+ * Strict No-Lookahead 200-Draw Walk-Forward Backtest for Stock Win-8 3-Digit Toad (56 sets).
  * At every draw `t`, scoring uses ONLY draws `0..t-1`.
- * Includes full 3-zone evaluation, Double/Triple Guard, and Shadow-Simulation Circuit Breaker.
+ * Break-even = 56 / 150 = 37.33% (net profit +94 Baht per hit).
+ * Circuit Breaker stays at 2 consecutive Green misses (unchanged).
  */
 export function runWin7WalkForwardBacktest(
   drawsNewestFirst: LotteryDraw4D[],
@@ -599,8 +634,8 @@ export function runWin7WalkForwardBacktest(
   options?: Win7EngineOptions
 ): Win7BacktestSummary {
   const validDraws = drawsNewestFirst.filter((d) => /^\d{4}$/.test(d.number4D));
-  const toadPayoutRate = Math.max(1, Number(options?.toadPayoutRate ?? 150));
-  const stakePerRound = 35;
+  const toadPayoutRate = Math.max(1, Number(options?.toadPayoutRate ?? STOCK_WIN8_PAYOUT_RATE));
+  const stakePerRound = STOCK_WIN8_STAKE_PER_ROUND;
   const dayOfWeekEnabled = options?.dayOfWeekEnabled !== false;
   const dayOfWeekMode: DayOfWeekFactorMode = options?.dayOfWeekMode === 'traditional' ? 'traditional' : 'empirical';
   const weights = resolveEffectiveWeights(options?.weights, dayOfWeekEnabled);

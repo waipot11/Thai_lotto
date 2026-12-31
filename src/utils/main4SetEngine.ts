@@ -53,9 +53,44 @@ export const MAIN_4SET_TIER_PRIORITY: Main4SetHitTier[] = [
 ];
 
 export const MAIN_4SET_MIN_CONFIDENCE = 72;
+export const MAIN_4SET_CIRCUIT_BREAKER_THRESHOLD = 6;
+
+const MAIN_4SET_IDS = new Set<string>(['lao', 'malay', 'vietnam', 'thai', 'baac', 'gsb']);
+
+const MAIN_4SET_NAME_KEYWORDS = [
+  'ลาวพัฒนา',
+  'มาเลย์',
+  'ฮานอย',
+  'เวียดนาม',
+  'หวยไทย',
+  'ไทย 4d',
+  'ไทย4d',
+  'สลากออมสิน',
+  'หวยออมสิน',
+  'ออมสิน',
+  'สลาก ธ.ก.ส',
+  'หวย ธ.ก.ส',
+  'ธ.ก.ส'
+];
 
 export function isMain4SetLottery(lotteryType: Lottery4DType): boolean {
   return !String(lotteryType).startsWith('stock_');
+}
+
+/**
+ * Matches any Main 6 lottery by ID OR full/short Thai name (including "สลากออมสิน", "หวยออมสิน",
+ * "สลาก ธ.ก.ส.", "หวย ธ.ก.ส.", "ลาวพัฒนา", "มาเลย์ 4D", "ฮานอย 4D", "หวยไทย 4D").
+ */
+export function isMain4SetLotteryNameOrId(id?: string | null, name?: string | null): boolean {
+  const cleanId = String(id || '').trim().toLowerCase();
+  const cleanName = String(name || '').trim().toLowerCase();
+
+  if (cleanId.startsWith('stock_') || cleanName.includes('หวยหุ้น')) return false;
+  if (MAIN_4SET_IDS.has(cleanId)) return true;
+  if (cleanName && MAIN_4SET_NAME_KEYWORDS.some((kw) => cleanName.includes(kw.toLowerCase()))) {
+    return true;
+  }
+  return Boolean(cleanId && !cleanId.startsWith('stock_'));
 }
 
 export function buildMain4Sets(top4Ranked: [string, string, string, string]): Main4SetItem[] {
@@ -519,7 +554,7 @@ export interface Main4SetZoneEvaluation {
  * Strict Signal Gate for Main Lotteries (6 markets — หวยชุด 4 ตัว 4 ชุด).
  * Numbers are shown ONLY on "เขียวแท้ (มั่นใจสูง)".
  * Any double/ham/triple anomaly (>=4/10), stale data, low confidence (<72%),
- * out-of-band score/separation, hot cut digits, or Circuit Breaker (2/2) hides 100% of numbers.
+ * out-of-band score/separation, hot cut digits, or Circuit Breaker (6/6) hides 100% of numbers.
  */
 export function evaluateMain4SetStrictZone(
   analysis: Main4SetAnalysis,
@@ -532,13 +567,13 @@ export function evaluateMain4SetStrictZone(
   const missCount = state.greenConsecutiveMisses;
 
   // Priority 1: RED — Circuit Breaker Active
-  if (state.isCircuitBreakerActive || missCount >= 2) {
-    const shownCount = Math.max(2, missCount);
+  if (state.isCircuitBreakerActive || missCount >= MAIN_4SET_CIRCUIT_BREAKER_THRESHOLD) {
+    const shownCount = Math.max(MAIN_4SET_CIRCUIT_BREAKER_THRESHOLD, missCount);
     return {
       zone: 'red_pause',
-      reason: `หลุดเฉพาะรอบเขียวครบ ${shownCount}/2 รอบติดต่อกัน งดเล่นรอบนี้และรอระบบจำลองเบื้องหลังเข้าเป้าอย่างน้อย 1 รอบจึงปลดล็อก`,
+      reason: `หลุดเฉพาะรอบเขียวครบ ${shownCount}/${MAIN_4SET_CIRCUIT_BREAKER_THRESHOLD} รอบติดต่อกัน ระบบงดแสดงเลขเด่น 4 หลักและหวยชุด 4 ชุด และจะปลดล็อกอัตโนมัติเมื่อรอบจำลองกลับมาเข้าเป้าหวยชุด (4 ตัว/3 ตัว/2 ตัวหน้า-หลัง) อย่างน้อย 1 รอบ`,
       hideNumbers: true,
-      greenMissStreakDisplay: `${shownCount}/2`
+      greenMissStreakDisplay: `${shownCount}/${MAIN_4SET_CIRCUIT_BREAKER_THRESHOLD}`
     };
   }
 
@@ -575,7 +610,7 @@ export function evaluateMain4SetStrictZone(
       zone: 'yellow_nearmiss',
       reason: yellowReasons.join(' · '),
       hideNumbers: true,
-      greenMissStreakDisplay: `${missCount}/2`
+      greenMissStreakDisplay: `${missCount}/${MAIN_4SET_CIRCUIT_BREAKER_THRESHOLD}`
     };
   }
 
@@ -584,7 +619,7 @@ export function evaluateMain4SetStrictZone(
     zone: 'normal',
     reason: `ผ่านเกณฑ์เขียวแท้มั่นใจสูงครบทุกข้อ (มั่นใจ ${analysis.confidencePercent}% · เฉลี่ย 4 ตัว ${analysis.avgTop4Score} · Sep ${analysis.separationMargin} · เบิ้ล/หาม ${analysis.doubleCountLast10}/10)`,
     hideNumbers: false,
-    greenMissStreakDisplay: `${missCount}/2`
+    greenMissStreakDisplay: `${missCount}/${MAIN_4SET_CIRCUIT_BREAKER_THRESHOLD}`
   };
 }
 
@@ -693,7 +728,7 @@ export function runMain4SetWalkForwardBacktest(
         if (greenConsecutiveMisses > maxGreenConsecutiveMisses) {
           maxGreenConsecutiveMisses = greenConsecutiveMisses;
         }
-        if (greenConsecutiveMisses >= 2 && !isCircuitBreakerActive) {
+        if (greenConsecutiveMisses >= MAIN_4SET_CIRCUIT_BREAKER_THRESHOLD && !isCircuitBreakerActive) {
           isCircuitBreakerActive = true;
           circuitBreakerTriggers += 1;
         }

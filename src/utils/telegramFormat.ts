@@ -1,4 +1,19 @@
 import { AIPrediction4DResult, Lottery4DMeta } from '../types/lottery.ts';
+import { isMain4SetLotteryNameOrId } from './main4SetEngine.ts';
+import { formatThreeDigitToadZeroLast } from './win7Engine.ts';
+
+function buildFocus20SetsFromTop6(rankedDigits: string[]): string[] {
+  const top6 = rankedDigits.slice(0, 6);
+  const out: string[] = [];
+  for (let i = 0; i < top6.length; i++) {
+    for (let j = i + 1; j < top6.length; j++) {
+      for (let k = j + 1; k < top6.length; k++) {
+        out.push(formatThreeDigitToadZeroLast(top6[i], top6[j], top6[k]));
+      }
+    }
+  }
+  return out;
+}
 
 export const MAX_TELEGRAM_CHARS = 4096;
 
@@ -130,7 +145,11 @@ export function formatTelegramSectionHtml(
   const cutoffTimeLabel = escapeTelegramHtml(stripAngleBrackets(meta.drawTimeLabel || '-'));
   const cleanReason = escapeTelegramHtml(stripAngleBrackets(cb.reason || ''));
   const confidencePct = cb.confidencePercent ?? pred.win7Analysis?.confidencePercent ?? 0;
-  const greenMissShown = `${Math.max(2, cb.greenConsecutiveMisses ?? 2)}/2`;
+  const isMain4Set =
+    pred.systemMode === 'main4set' ||
+    isMain4SetLotteryNameOrId(meta?.id || pred.lotteryType, pred.lotteryName || meta?.name);
+  const cbThreshold = cb.circuitBreakerThreshold ?? (isMain4Set ? 6 : 2);
+  const greenMissShown = `${Math.max(cbThreshold, cb.greenConsecutiveMisses ?? cbThreshold)}/${cbThreshold}`;
 
   const w3Bt = pred.win7Backtest;
   const btWindow = w3Bt?.totalEvaluated || pred.wheeling3DBacktest?.totalEvaluated || 200;
@@ -158,7 +177,13 @@ export function formatTelegramSectionHtml(
     lines.push(`🔴 <b>แดง • CIRCUIT BREAKER ACTIVE (หลุดครบ ${greenMissShown} รอบ งดแสดงตัวเลขเพื่อรักษาหน้าตัก)</b>`);
     lines.push('');
     lines.push(`⛔ <b>ซ่อนตัวเลขทั้งหมด 100% สำหรับรอบนี้</b> (งบแนะนำ <b>0 บาท</b>)`);
-    lines.push(`ระบบจำลองผลเบื้องหลังทุกงวด และจะปลดล็อกอัตโนมัติเมื่อรอบจำลองกลับมาเข้าเป้า 3 ตัวโต๊ดอย่างน้อย 1 รอบ`);
+    if (isMain4Set) {
+      lines.push(`ระบบงดแสดงเลขเด่น 4 หลักและหวยชุด 4 ชุด เพื่อป้องกันการลงทุนในรอบที่มีความเสี่ยงสูง`);
+      lines.push(`และจะปลดล็อกอัตโนมัติเมื่อรอบจำลองกลับมาเข้าเป้าหวยชุด (4 ตัว/3 ตัว/2 ตัวหน้า-หลัง) อย่างน้อย 1 รอบ`);
+    } else {
+      lines.push(`ระบบงดแสดงเลข 8 หลักและชุด 56 ตัวโต๊ด เพื่อป้องกันการลงทุนในรอบที่มีความเสี่ยงสูง`);
+      lines.push(`ระบบจำลองผลเบื้องหลังทุกงวด และจะปลดล็อกอัตโนมัติเมื่อรอบจำลองกลับมาเข้าเป้า 3 ตัวโต๊ดอย่างน้อย 1 รอบ`);
+    }
     return lines.join('\n');
   }
 
@@ -168,12 +193,16 @@ export function formatTelegramSectionHtml(
     lines.push(`🟡 <b>เหลือง • เฝ้าระวัง (${shortReason} งดแสดงตัวเลข)</b>`);
     lines.push('');
     lines.push(`⛔ <b>ซ่อนตัวเลขทั้งหมด 100% สำหรับรอบนี้</b> (งบแนะนำ <b>0 บาท</b>)`);
-    lines.push(`ระบบงดแสดงเลข 7 หลักและชุด 35 ตัวโต๊ด เพื่อป้องกันการลงทุนในรอบที่มีความเสี่ยงสูง`);
+    if (isMain4Set) {
+      lines.push(`ระบบงดแสดงเลขเด่น 4 หลักและหวยชุด 4 ชุด เพื่อป้องกันการลงทุนในรอบที่มีความเสี่ยงสูง`);
+    } else {
+      lines.push(`ระบบงดแสดงเลข 8 หลักและชุด 56 ตัวโต๊ด เพื่อป้องกันการลงทุนในรอบที่มีความเสี่ยงสูง`);
+    }
     return lines.join('\n');
   }
 
   // 🟢 Priority 3: GREEN — Dual System Output
-  if (pred.systemMode === 'main4set' && pred.main4SetAnalysis) {
+  if (isMain4Set && pred.main4SetAnalysis) {
     const m4 = pred.main4SetAnalysis;
     const m4Bt = pred.main4SetBacktest;
     const m4HitPct = m4Bt?.greenHitRatePercent ?? 0;
@@ -190,25 +219,52 @@ export function formatTelegramSectionHtml(
     return lines.join('\n');
   }
 
-  lines.push(`🟢 <b>เขียวแท้พร้อมลุย (ความมั่นใจ ${confidencePct}%)</b>`);
-  lines.push(`📈 สถิติรอบเขียว (${btWindow} งวด): <b>${btGreenPct}%</b> · ทุน 35 บ./รอบ`);
+  lines.push(`🟢 <b>เขียวแท้พร้อมลุย (ความมั่นใจ ${confidencePct}%) · วิน 8 หลัก (56 ชุด)</b>`);
+  lines.push(`📈 สถิติรอบเขียว (${btWindow} งวด): <b>${btGreenPct}%</b> · ทุน 56 บ. · จ่าย 150 บ. (คุ้มทุน 37.33%)`);
 
   const focusW6 = pred.focus2DAndWin6;
-  const coreDigits = pred.win7Analysis?.win7Digits || focusW6?.win7CoreDigits || focusW6?.win6CoreDigits || [];
+  const coreDigits =
+    pred.win7Analysis?.win7Ranked ||
+    pred.win7Analysis?.win7Digits ||
+    focusW6?.win6CoreDigitsRanked ||
+    focusW6?.win7CoreDigits ||
+    focusW6?.win6CoreDigits ||
+    [];
   const elimDigits = pred.win7Analysis?.eliminated3Digits || [];
   const toadSets = pred.win7Analysis?.toad35Sets || focusW6?.win7Toad35Sets || focusW6?.win6Toad20Sets || [];
+  const focus20Sets =
+    pred.win7Analysis?.focus20Sets && pred.win7Analysis.focus20Sets.length === 20
+      ? pred.win7Analysis.focus20Sets
+      : buildFocus20SetsFromTop6(coreDigits);
 
   if (coreDigits.length > 0 && toadSets.length > 0) {
-    const toadGrid = formatGridPreLines(toadSets, 5);
+    const toadGrid = formatGridPreLines(toadSets, 7);
+    const focus20Grid = formatGridPreLines(focus20Sets, 5);
     lines.push('');
-    lines.push(`🏆 <b>วิน 7 หลัก:</b> <b>${escapeTelegramHtml(coreDigits.join(' - '))}</b>`);
+    lines.push(`🏆 <b>วิน 8 หลัก (เรียงความเด่น มาก→น้อย):</b> <b>${escapeTelegramHtml(coreDigits.join(' - '))}</b>`);
     if (elimDigits.length > 0) {
-      lines.push(`🚫 ตัด 3 ตัวดับ: ${escapeTelegramHtml(elimDigits.join(' · '))}`);
+      lines.push(`🚫 ตัด 2 ตัวดับ: ${escapeTelegramHtml(elimDigits.join(' · '))}`);
     }
-    lines.push(`📊 <b>3 ตัวโต๊ด ${toadSets.length} ชุด (เรียง 0 ท้าย):</b>`);
+    lines.push(`📊 <b>3 ตัวโต๊ด ${toadSets.length} ชุด (เรียงตามความเด่น):</b>`);
     lines.push(`<pre>${escapeTelegramHtml(toadGrid)}</pre>`);
-    lines.push(`📋 <b>คัดลอก ${toadSets.length} ชุด:</b>`);
-    lines.push(`<code>${escapeTelegramHtml(toadSets.join(','))}</code>`);
+    if (focus20Sets.length === 20) {
+      lines.push(`🔥 <b>ชุดคัดเน้น 20 ชุด (จาก 6 ตัวเด่นแรก: ${escapeTelegramHtml(coreDigits.slice(0, 6).join('-'))}):</b>`);
+      lines.push(`<pre>${escapeTelegramHtml(focus20Grid)}</pre>`);
+      lines.push(`📋 <b>คัดลอก 20 ชุด:</b>`);
+      lines.push(`<code>${escapeTelegramHtml(focus20Sets.join(' '))}</code>`);
+    }
+    if (toadSets.length > 50) {
+      const mid = Math.ceil(toadSets.length / 2);
+      const part1 = toadSets.slice(0, mid);
+      const part2 = toadSets.slice(mid);
+      lines.push(`📋 <b>คัดลอกชุดที่ 1/2 (${part1.length} ชุดแรก):</b>`);
+      lines.push(`<code>${escapeTelegramHtml(part1.join(' '))}</code>`);
+      lines.push(`📋 <b>คัดลอกชุดที่ 2/2 (${part2.length} ชุดหลัง):</b>`);
+      lines.push(`<code>${escapeTelegramHtml(part2.join(' '))}</code>`);
+    } else {
+      lines.push(`📋 <b>คัดลอก ${toadSets.length} ชุด:</b>`);
+      lines.push(`<code>${escapeTelegramHtml(toadSets.join(' '))}</code>`);
+    }
   }
 
   return lines.join('\n');
@@ -226,7 +282,11 @@ export function formatFacebookCaptionText(
   const name = stripAngleBrackets(pred.lotteryName || meta?.name || '');
   const drawDate = stripAngleBrackets(`${pred.drawDate} (${pred.dayOfWeek})`);
   const cutoff = stripAngleBrackets(meta?.drawTimeLabel || '');
-  const greenMissShown = `${Math.max(2, cb.greenConsecutiveMisses ?? 2)}/2`;
+  const isMain4SetFb =
+    pred.systemMode === 'main4set' ||
+    isMain4SetLotteryNameOrId(meta?.id || pred.lotteryType, pred.lotteryName || meta?.name);
+  const cbThresholdFb = cb.circuitBreakerThreshold ?? (isMain4SetFb ? 6 : 2);
+  const greenMissShown = `${Math.max(cbThresholdFb, cb.greenConsecutiveMisses ?? cbThresholdFb)}/${cbThresholdFb}`;
   const confidencePct = cb.confidencePercent ?? pred.win7Analysis?.confidencePercent ?? 0;
 
   if (cb.status === 'red_pause') {
@@ -234,7 +294,12 @@ export function formatFacebookCaptionText(
       `🔴 ${name} · งวด ${drawDate}${cutoff ? ` (ปิดรับ ${cutoff})` : ''}`,
       '━━━━━━━━━━━━━━',
       `🔴 แดง • CIRCUIT BREAKER ACTIVE (หลุดครบ ${greenMissShown} รอบ งดแสดงตัวเลขเพื่อรักษาหน้าตัก)`,
-      '⛔ ซ่อนตัวเลขทั้งหมด 100% เพื่อรอระบบจำลองเบื้องหลังกลับมาเข้าเป้าอย่างน้อย 1 รอบ',
+      isMain4SetFb
+        ? '⛔ ระบบงดแสดงเลขเด่น 4 หลักและหวยชุด 4 ชุด เพื่อป้องกันการลงทุนในรอบที่มีความเสี่ยงสูง'
+        : '⛔ ระบบงดแสดงเลข 8 หลักและชุด 56 ตัวโต๊ด เพื่อป้องกันการลงทุนในรอบที่มีความเสี่ยงสูง',
+      ...(isMain4SetFb
+        ? ['และจะปลดล็อกอัตโนมัติเมื่อรอบจำลองกลับมาเข้าเป้าหวยชุด (4 ตัว/3 ตัว/2 ตัวหน้า-หลัง) อย่างน้อย 1 รอบ']
+        : ['ระบบจำลองผลเบื้องหลังทุกงวด และจะปลดล็อกเมื่อกลับมาเข้าเป้าอย่างน้อย 1 รอบ']),
       '━━━━━━━━━━━━━━',
       '📊 วิเคราะห์เชิงสถิติย้อนหลังเท่านั้น โปรดใช้วิจารณญาณ'
     ].join('\n');
@@ -245,13 +310,15 @@ export function formatFacebookCaptionText(
       `🟡 ${name} · งวด ${drawDate}${cutoff ? ` (ปิดรับ ${cutoff})` : ''}`,
       '━━━━━━━━━━━━━━',
       `🟡 เหลือง • เฝ้าระวัง (${stripAngleBrackets(cb.reason || 'ความผันผวนสูง')} · งดแสดงตัวเลข)`,
-      '⛔ ซ่อนตัวเลขทั้งหมด 100% เพื่อป้องกันการลงทุนในรอบความเสี่ยงสูง',
+      isMain4SetFb
+        ? '⛔ ระบบงดแสดงเลขเด่น 4 หลักและหวยชุด 4 ชุด เพื่อป้องกันการลงทุนในรอบที่มีความเสี่ยงสูง'
+        : '⛔ ระบบงดแสดงเลข 8 หลักและชุด 56 ตัวโต๊ด เพื่อป้องกันการลงทุนในรอบที่มีความเสี่ยงสูง',
       '━━━━━━━━━━━━━━',
       '📊 วิเคราะห์เชิงสถิติย้อนหลังเท่านั้น โปรดใช้วิจารณญาณ'
     ].join('\n');
   }
 
-  if (pred.systemMode === 'main4set' && pred.main4SetAnalysis) {
+  if (isMain4SetFb && pred.main4SetAnalysis) {
     const m4 = pred.main4SetAnalysis;
     return [
       `🏆 ${name} · งวด ${drawDate}${cutoff ? ` (ปิดรับ ${cutoff})` : ''}`,
@@ -264,22 +331,55 @@ export function formatFacebookCaptionText(
     ].join('\n');
   }
 
-  const coreDigits = pred.win7Analysis?.win7Digits || pred.focus2DAndWin6.win7CoreDigits || pred.focus2DAndWin6.win6CoreDigits;
+  const coreDigits =
+    pred.win7Analysis?.win7Ranked ||
+    pred.win7Analysis?.win7Digits ||
+    pred.focus2DAndWin6.win6CoreDigitsRanked ||
+    pred.focus2DAndWin6.win7CoreDigits ||
+    pred.focus2DAndWin6.win6CoreDigits;
+  const elimDigits = pred.win7Analysis?.eliminated3Digits || [];
   const toadSets = pred.win7Analysis?.toad35Sets || pred.focus2DAndWin6.win7Toad35Sets || pred.focus2DAndWin6.win6Toad20Sets;
+  const focus20Sets =
+    pred.win7Analysis?.focus20Sets && pred.win7Analysis.focus20Sets.length === 20
+      ? pred.win7Analysis.focus20Sets
+      : buildFocus20SetsFromTop6(coreDigits);
   const toadLines: string[] = [];
   for (let i = 0; i < toadSets.length; i += 7) {
     toadLines.push(toadSets.slice(i, i + 7).join('  '));
+  }
+  const focus20Lines: string[] = [];
+  for (let i = 0; i < focus20Sets.length; i += 5) {
+    focus20Lines.push(focus20Sets.slice(i, i + 5).join('  '));
   }
 
   return [
     `🏆 ${name} · งวด ${drawDate}${cutoff ? ` (ปิดรับ ${cutoff})` : ''}`,
     `🟢 เขียวแท้พร้อมลุย (ความมั่นใจ ${confidencePct}%)`,
     '━━━━━━━━━━━━━━',
-    `🏆 วิน 7 หลัก: ${coreDigits.join(' - ')}`,
-    `📊 3 ตัวโต๊ด ${toadSets.length} ชุด (เรียง 0 ท้าย):`,
+    `🏆 วิน 8 หลัก (เรียงความเด่น มาก→น้อย): ${coreDigits.join(' - ')}`,
+    ...(elimDigits.length > 0 ? [`🚫 ตัด 2 ตัวดับ: ${elimDigits.join(' · ')}`] : []),
+    `📊 3 ตัวโต๊ด ${toadSets.length} ชุด (เรียงตามความเด่น · คุ้มทุน 37.33%):`,
     ...toadLines,
+    ...(focus20Sets.length === 20
+      ? [
+          '',
+          `🔥 ชุดคัดเน้น 20 ชุด (จาก 6 ตัวเด่นแรก: ${coreDigits.slice(0, 6).join('-')}):`,
+          ...focus20Lines,
+          `📋 คัดลอก 20 ชุด: ${focus20Sets.join(' ')}`
+        ]
+      : []),
     '━━━━━━━━━━━━━━',
-    `📋 คัดลอก ${toadSets.length} ชุด: ${toadSets.join(',')}`
+    ...(toadSets.length > 50
+      ? (() => {
+          const mid = Math.ceil(toadSets.length / 2);
+          const part1 = toadSets.slice(0, mid);
+          const part2 = toadSets.slice(mid);
+          return [
+            `📋 คัดลอกชุดที่ 1/2 (${part1.length} ชุดแรก): ${part1.join(' ')}`,
+            `📋 คัดลอกชุดที่ 2/2 (${part2.length} ชุดหลัง): ${part2.join(' ')}`
+          ];
+        })()
+      : [`📋 คัดลอก ${toadSets.length} ชุด: ${toadSets.join(' ')}`])
   ].join('\n');
 }
 

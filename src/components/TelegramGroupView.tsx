@@ -15,7 +15,8 @@ import {
   DEFAULT_SCHEDULE_TYPE_BY_LOTTERY,
   LOTTERY_4D_LIST,
   LOTTERY_4D_META_MAP,
-  getEffectiveDaysBeforeDraw
+  getEffectiveDaysBeforeDraw,
+  isMain4SetLotteryNameOrId
 } from '../data/lottery4DDatabase';
 import {
   MAX_TELEGRAM_CHARS,
@@ -1048,6 +1049,8 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
                 ?.circuitBreaker;
               const lotIsRed = lotCb?.status === 'red_pause';
               const lotIsYellow = lotCb?.status === 'yellow_nearmiss';
+              const lotCbThreshold =
+                lotCb?.circuitBreakerThreshold ?? (isMain4SetLotteryNameOrId(lot.id, lot.name) ? 6 : 2);
 
               return (
                 <div
@@ -1081,7 +1084,7 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
                         }`}
                       >
                         {lotIsRed
-                          ? `🔴 แดง · ซ่อนเลข (${Math.max(2, lotCb.greenConsecutiveMisses ?? 2)}/2)`
+                          ? `🔴 แดง · ซ่อนเลข (${Math.max(lotCbThreshold, lotCb.greenConsecutiveMisses ?? lotCbThreshold)}/${lotCbThreshold})`
                           : lotIsYellow
                             ? '🟡 เหลือง · ซ่อนเลข'
                             : `🟢 เขียว · มั่นใจ ${lotCb.confidencePercent ?? 0}%`}
@@ -1656,10 +1659,10 @@ export const TelegramGroupView: React.FC<TelegramGroupViewProps> = ({
             {/* Pure Win-7 3D Toad Notice */}
             <div className="rounded-xl bg-emerald-950/30 border border-emerald-500/40 px-4 py-3 text-xs text-emerald-100 space-y-1">
               <div className="font-bold text-emerald-300">
-                รูปแบบข้อความ: วิน 7 หลัก · 3 ตัวโต๊ด 35 ชุด (เพียวๆ อ่านง่าย)
+                รูปแบบข้อความแยก 2 ระบบ: หวยหลัก 6 หวย (4 ชุด) · หวยหุ้น 15 หวย (วิน 8 หลัก • โต๊ด 56 ชุด)
               </div>
               <p className="text-[11px] text-emerald-100/80">
-                แสดงเฉพาะชื่อหวย วันที่ สถานะพอร์ต เลขวิน 7 หลัก และ 3 ตัวโต๊ด 35 ชุดเรียงเลข 0 ท้าย (ครบทั้งหวยหลัก 6 และหวยหุ้น 15 · หากติดสีแดงจะซ่อนตัวเลขทั้งหมด)
+                หวยหลัก 6 แสดงเลขเด่น A-B-C-D และ 4 ชุด (ล็อก 6/6 รอบ) · หวยหุ้น 15 แสดงเลขวิน 8 หลักและ 3 ตัวโต๊ด 56 ชุดเรียงเลข 0 ท้าย (ล็อก 2/2 รอบ) · หากติดสีเหลือง/แดงจะซ่อนตัวเลขทั้งหมด 100%
               </p>
             </div>
 

@@ -368,7 +368,7 @@ export const BacktestingView: React.FC<BacktestingViewProps> = ({
               </div>
             </div>
             <div className="rounded-xl bg-rose-950/25 border border-rose-500/35 p-3.5">
-              <div className="text-[11px] text-rose-300">Circuit Breaker (2/2 รอบ)</div>
+              <div className="text-[11px] text-rose-300">Circuit Breaker (6/6 รอบ)</div>
               <div className="text-xl font-extrabold font-mono text-white mt-0.5">
                 {m4Bt.circuitBreakerTriggers} ครั้ง
               </div>
@@ -504,13 +504,13 @@ export const BacktestingView: React.FC<BacktestingViewProps> = ({
           <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-slate-800 pb-4">
             <div className="space-y-1">
               <div className="text-xs font-semibold text-emerald-400">
-                Strict No-Lookahead Walk-Forward · วิน 7 หลัก 3 ตัวโต๊ด 35 ชุด (ทุน 35 บ./รอบ)
+                Strict No-Lookahead Walk-Forward · วิน 8 หลัก 3 ตัวโต๊ด 56 ชุด (ทุน 56 บ. · จ่าย 150 บ. · กำไรสุทธิ +94 บ. · จุดคุ้มทุน 37.33%)
               </div>
               <h2 className="text-lg sm:text-xl font-bold text-white">
                 เปรียบเทียบความแม่นยำรายโซน ({win7Bt.totalEvaluated} งวดล่าสุด) &amp; Auto-Tune Market Weights
               </h2>
               <p className="text-xs text-slate-400">
-                คำนวณงวดที่ t จากผลรางวัล 0..t-1 เท่านั้น · ข้ามการลงทุนในโซนเหลือง/แดง · ปลดล็อก Circuit Breaker ด้วย Shadow Simulation
+                คำนวณงวดที่ t จากผลรางวัล 0..t-1 เท่านั้น · ข้ามการลงทุนในโซนเหลือง/แดง (เบิ้ล/หาม ≤2/10 · 10 งวดล่าสุด &gt; 37.33%) · ปลดล็อก Circuit Breaker เมื่อเข้าเป้าจำลอง ≥1 รอบ
               </p>
             </div>
 
@@ -595,7 +595,7 @@ export const BacktestingView: React.FC<BacktestingViewProps> = ({
                 W1:{(win7Bt.weightsUsed.w1Momentum * 100).toFixed(0)} · W2:{(win7Bt.weightsUsed.w2GapReversion * 100).toFixed(0)} · W3:{(win7Bt.weightsUsed.w3MarkovCoOccur * 100).toFixed(0)} · W4:{(win7Bt.weightsUsed.w4DayOfWeek * 100).toFixed(0)}
               </div>
               <div className="text-[11px] text-slate-400 mt-0.5">
-                ตัดร้อน3 -{win7Bt.weightsUsed.overheatedPenalty} · โซนคะแนน {win7Bt.weightsUsed.yellowAvgScoreThreshold}–{(win7Bt.weightsUsed.yellowMaxAvgScoreThreshold ?? 64) - 0.1} · Sep {win7Bt.weightsUsed.yellowMinSeparation ?? 18}–{(win7Bt.weightsUsed.yellowMaxSeparation ?? 36) - 0.1} · เบิ้ล ≤3/10
+                ตัดร้อน3 -{win7Bt.weightsUsed.overheatedPenalty} · โซนคะแนน {win7Bt.weightsUsed.yellowAvgScoreThreshold}–{(win7Bt.weightsUsed.yellowMaxAvgScoreThreshold ?? 64) - 0.1} · Sep {win7Bt.weightsUsed.yellowMinSeparation ?? 18}–{(win7Bt.weightsUsed.yellowMaxSeparation ?? 36) - 0.1} · เบิ้ล ≤2/10 · คุ้มทุน 37.33%
               </div>
             </div>
           </div>
@@ -852,20 +852,20 @@ export const BacktestingView: React.FC<BacktestingViewProps> = ({
         </div>
       )}
 
-      {/* 7-Digit 3D Wheeling ROI Comparison (6 Hot + 1 Cold Rebound vs 7 Hot & 210 vs Smart Trim Top 60) */}
+      {/* Historical 7-Digit 3D Wheeling ROI Reference (6 Hot + 1 Cold Rebound vs 7 Hot & 210 vs Smart Trim Top 60) */}
       {report.wheeling3DBacktest && (
         <div className="rounded-2xl bg-slate-900/75 border border-slate-800 p-5 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
             <div>
               <div className="text-xs font-medium text-amber-400">
-                7-Digit 3D Wheeling Backtest ({report.wheeling3DBacktest.totalEvaluated} งวด · สูตร 6 เลขร้อน + 1 เลขเย็นกันน็อก)
+                Historical Wheeling Benchmark ({report.wheeling3DBacktest.totalEvaluated} งวด · ข้อมูลเปรียบเทียบอ้างอิงเดิม — ระบบปัจจุบันหวยหุ้นใช้วิน 8 หลัก 56 ชุด)
               </div>
               <h3 className="text-base font-bold text-white">
-                เปรียบเทียบผลตอบแทน: โต๊ด 35 ชุด (ทุน 35 บ. → จ่าย 150 บ.) &amp; 3 ตัวตรง 210 vs Smart Trim 60
+                เปรียบเทียบผลตอบแทนอ้างอิง (ชุดทดสอบเก่า): 35 ชุด (ทุน 35 บ. → จ่าย 150 บ.) &amp; 3 ตัวตรง 210 vs Smart Trim 60
               </h3>
             </div>
             <div className="text-xs font-mono tabular-nums text-emerald-300">
-              รวมโต๊ด 35 + กันเบิ้ล 15 เข้า {report.wheeling3DBacktest.combined3DHitCount}/{report.wheeling3DBacktest.totalEvaluated} งวด ({report.wheeling3DBacktest.combined3DWinRatePercent}%)
+              รวมชุดทดสอบ + กันเบิ้ล 15 เข้า {report.wheeling3DBacktest.combined3DHitCount}/{report.wheeling3DBacktest.totalEvaluated} งวด ({report.wheeling3DBacktest.combined3DWinRatePercent}%)
             </div>
           </div>
 
@@ -873,7 +873,7 @@ export const BacktestingView: React.FC<BacktestingViewProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 rounded-xl bg-slate-950/70 border border-slate-800 p-4 tabular-nums">
             <div className="space-y-1">
               <div className="text-xs text-emerald-400 font-semibold">
-                สูตรใหม่: 6 เลขร้อน + 1 เลขเย็นกันน็อก (โต๊ด 35 ชุด)
+                ชุดทดสอบอ้างอิง: 6 เลขร้อน + 1 เลขเย็นกันน็อก (35 ชุด)
               </div>
               <div className="flex items-baseline gap-2.5">
                 <span className="text-2xl font-mono font-extrabold text-emerald-300">

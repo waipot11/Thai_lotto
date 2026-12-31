@@ -228,11 +228,23 @@ function loadPersistedStore() {
   }
 }
 
+const CLOUD_FETCH_TIMEOUT_MS = 8000;
+const CLOUD_FAILURE_COOLDOWN_MS = 5 * 60 * 1000;
+let supabaseCooldownUntilMs = 0;
+let kvCooldownUntilMs = 0;
+
+function isAbortLikeError(err: any): boolean {
+  const name = String(err?.name || '');
+  const msg = String(err?.message || '').toLowerCase();
+  return name === 'AbortError' || name === 'TimeoutError' || msg.includes('aborted') || msg.includes('timeout');
+}
+
 async function fetchSupabaseStorePayload(): Promise<any | null> {
   const sb = getSupabaseConfig();
   if (!sb) return null;
+  if (Date.now() < supabaseCooldownUntilMs) return null;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
+  const timer = setTimeout(() => controller.abort(), CLOUD_FETCH_TIMEOUT_MS);
   try {
     const res = await fetch(
       `${sb.url}/rest/v1/app_kv_store?key=eq.${encodeURIComponent(KV_STORE_KEY)}&select=value`,
@@ -246,14 +258,21 @@ async function fetchSupabaseStorePayload(): Promise<any | null> {
       }
     );
     if (!res.ok) {
-      console.warn(`[Store] Supabase read HTTP ${res.status}`);
+      supabaseCooldownUntilMs = Date.now() + CLOUD_FAILURE_COOLDOWN_MS;
+      console.log(`[Store] Supabase read unavailable (HTTP ${res.status}); using local store`);
       return null;
     }
+    supabaseCooldownUntilMs = 0;
     const rows: any = await res.json().catch(() => null);
     if (!Array.isArray(rows) || rows.length === 0 || rows[0]?.value == null) return null;
     return typeof rows[0].value === 'string' ? JSON.parse(rows[0].value) : rows[0].value;
   } catch (err: any) {
-    console.warn('[Store] Failed to hydrate from Supabase:', err?.message);
+    supabaseCooldownUntilMs = Date.now() + CLOUD_FAILURE_COOLDOWN_MS;
+    if (isAbortLikeError(err)) {
+      console.log('[Store] Supabase hydrate timed out; falling back to local store (cooldown 5m)');
+    } else {
+      console.log('[Store] Supabase hydrate unavailable; falling back to local store:', err?.message);
+    }
     return null;
   } finally {
     clearTimeout(timer);
@@ -263,20 +282,30 @@ async function fetchSupabaseStorePayload(): Promise<any | null> {
 async function fetchRemoteKvStorePayload(): Promise<any | null> {
   const kv = getKvConfig();
   if (!kv) return null;
+  if (Date.now() < kvCooldownUntilMs) return null;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
+  const timer = setTimeout(() => controller.abort(), CLOUD_FETCH_TIMEOUT_MS);
   try {
     const res = await fetch(`${kv.url}/get/${encodeURIComponent(KV_STORE_KEY)}`, {
       method: 'GET',
       headers: { Authorization: `Bearer ${kv.token}` },
       signal: controller.signal
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      kvCooldownUntilMs = Date.now() + CLOUD_FAILURE_COOLDOWN_MS;
+      return null;
+    }
+    kvCooldownUntilMs = 0;
     const data: any = await res.json().catch(() => null);
     if (!data || data.result == null) return null;
     return typeof data.result === 'string' ? JSON.parse(data.result) : data.result;
   } catch (err: any) {
-    console.warn('[Store] Failed to hydrate from Remote KV:', err?.message);
+    kvCooldownUntilMs = Date.now() + CLOUD_FAILURE_COOLDOWN_MS;
+    if (isAbortLikeError(err)) {
+      console.log('[Store] Remote KV hydrate timed out; falling back to local store (cooldown 5m)');
+    } else {
+      console.log('[Store] Remote KV hydrate unavailable; falling back to local store:', err?.message);
+    }
     return null;
   } finally {
     clearTimeout(timer);
@@ -334,9 +363,9 @@ async function ensureStoreHydrated(forceRefresh = false): Promise<void> {
 
 async function saveSupabaseStore(payloadObj: Record<string, any>): Promise<void> {
   const sb = getSupabaseConfig();
-  if (!sb) return;
+  if (!sb || Date.now() < supabaseCooldownUntilMs) return;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
+  const timer = setTimeout(() => controller.abort(), CLOUD_FETCH_TIMEOUT_MS);
   try {
     const res = await fetch(`${sb.url}/rest/v1/app_kv_store?on_conflict=key`, {
       method: 'POST',
@@ -356,10 +385,18 @@ async function saveSupabaseStore(payloadObj: Record<string, any>): Promise<void>
       signal: controller.signal
     });
     if (!res.ok) {
-      console.warn(`[Store] Supabase save HTTP ${res.status}`);
+      supabaseCooldownUntilMs = Date.now() + CLOUD_FAILURE_COOLDOWN_MS;
+      console.log(`[Store] Supabase save unavailable (HTTP ${res.status})`);
+    } else {
+      supabaseCooldownUntilMs = 0;
     }
   } catch (err: any) {
-    console.warn('[Store] Failed to save Supabase store:', err?.message);
+    supabaseCooldownUntilMs = Date.now() + CLOUD_FAILURE_COOLDOWN_MS;
+    if (isAbortLikeError(err)) {
+      console.log('[Store] Supabase save timed out; kept in local store (cooldown 5m)');
+    } else {
+      console.log('[Store] Supabase save unavailable; kept in local store:', err?.message);
+    }
   } finally {
     clearTimeout(timer);
   }
@@ -367,9 +404,9 @@ async function saveSupabaseStore(payloadObj: Record<string, any>): Promise<void>
 
 async function saveRemoteKvStore(payloadStr: string): Promise<void> {
   const kv = getKvConfig();
-  if (!kv) return;
+  if (!kv || Date.now() < kvCooldownUntilMs) return;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
+  const timer = setTimeout(() => controller.abort(), CLOUD_FETCH_TIMEOUT_MS);
   try {
     const res = await fetch(kv.url, {
       method: 'POST',
@@ -381,10 +418,18 @@ async function saveRemoteKvStore(payloadStr: string): Promise<void> {
       signal: controller.signal
     });
     if (!res.ok) {
-      console.warn(`[Store] Remote KV save HTTP ${res.status}`);
+      kvCooldownUntilMs = Date.now() + CLOUD_FAILURE_COOLDOWN_MS;
+      console.log(`[Store] Remote KV save unavailable (HTTP ${res.status})`);
+    } else {
+      kvCooldownUntilMs = 0;
     }
   } catch (err: any) {
-    console.warn('[Store] Failed to save Remote KV store:', err?.message);
+    kvCooldownUntilMs = Date.now() + CLOUD_FAILURE_COOLDOWN_MS;
+    if (isAbortLikeError(err)) {
+      console.log('[Store] Remote KV save timed out; kept in local store (cooldown 5m)');
+    } else {
+      console.log('[Store] Remote KV save unavailable; kept in local store:', err?.message);
+    }
   } finally {
     clearTimeout(timer);
   }
@@ -928,6 +973,8 @@ async function verifyLatestDrawForLottery(lotteryType: Lottery4DType, backfillCo
   const focusPrimaryLabels = (focusW6?.focus2DPairs || []).slice(0, 4).map((p) =>
     p.straightPair === p.reversePair ? p.straightPair : `${p.straightPair}/${p.reversePair}`
   );
+  const winCount = focusW6?.win6CoreDigits.length || 8;
+  const toadCount = focusW6?.win6Toad20Sets.length || 56;
   const win6Label = focusW6 ? focusW6.win6CoreDigits.join('-') : '-';
 
   let scorecard: PostDrawScorecard;
@@ -944,24 +991,24 @@ async function verifyLatestDrawForLottery(lotteryType: Lottery4DType, backfillCo
     const bestOverlap = Math.max(...focusSets.map((f) => digitOverlap(f, actual3D)), 0);
 
     let hitStatus: PostDrawScorecard['hitStatus'] = 'miss';
-    let hitMessage = `งวดนี้ยังไม่เข้าชุด 2 ตัวเด่น & วิน 7 หลัก [${win6Label}] (ระบบบันทึกผล ${actual4D} และอัปเดต Dynamic Top 5 แล้ว)`;
+    let hitMessage = `งวดนี้ยังไม่เข้าชุด 2 ตัวเด่น & วิน ${winCount} หลัก [${win6Label}] (ระบบบันทึกผล ${actual4D} และอัปเดต Dynamic Top 5 แล้ว)`;
 
     if (inFocus) {
       hitStatus = 'exact_focus';
-      hitMessage = `เข้าเป้าเต็ม! 3 ตัวท้าย ${actual3D} ตรงกับชุดเน้น & วิน 7 หลัก [${win6Label}]`;
+      hitMessage = `เข้าเป้าเต็ม! 3 ตัวท้าย ${actual3D} ตรงกับชุดเน้น & วิน ${winCount} หลัก [${win6Label}]`;
     } else if (hitWin6Toad20 && hitFocus2D) {
       hitStatus = 'exact_focus';
-      hitMessage = `เข้าเป้าคู่! 3 ตัวโต๊ด ${actual3D} ในวิน 7 หลัก [${win6Label}] + ชุดเลขเด่น 2 ตัว ${actual2D}`;
+      hitMessage = `เข้าเป้าคู่! 3 ตัวโต๊ด ${actual3D} ในวิน ${winCount} หลัก [${win6Label}] + ชุดเลขเด่น 2 ตัว ${actual2D}`;
     } else if (hitWin6Toad20 || in24 || inHedge) {
       hitStatus = 'hit_24';
       hitMessage = hitWin6Toad20
-        ? `เข้าวิน 7 หลัก 3 ตัวโต๊ด! ท้าย ${actual3D} อยู่ในโต๊ด 35 ชุด [${win6Label}]`
+        ? `เข้าวิน ${winCount} หลัก 3 ตัวโต๊ด! ท้าย ${actual3D} อยู่ในโต๊ด ${toadCount} ชุด [${win6Label}]`
         : `เข้าวิน 24 ชุด/กันเบิ้ล! ท้าย ${actual3D} ตรงกรอบแกนวิน [${priorPred.win4Breakdown.coreDigits4.join('-')}]`;
     } else if (hitFocus2D || hitWin6Two30 || in2D) {
       hitStatus = 'hit_2d';
       hitMessage = hitFocus2D
         ? `เข้าชุดเลขเด่น 2 ตัว! ท้าย ${actual2D} ตรงกับชุดเด่น (${focusPrimaryLabels.join(' · ')})`
-        : `เข้าวิน 7 หลัก 2 ตัวท้าย ${actual2D}`;
+        : `เข้าวิน ${winCount} หลัก 2 ตัวท้าย ${actual2D}`;
     } else if (bestOverlap >= 2) {
       hitStatus = 'near_miss';
       hitMessage = `เฉียดเข้าใกล้ (Near-Miss): ติดตัวเลข 2 ใน 3 หลักของ ${actual3D}`;
@@ -971,7 +1018,7 @@ async function verifyLatestDrawForLottery(lotteryType: Lottery4DType, backfillCo
       drawDate: latest.drawDate,
       actual4D,
       actual3D,
-      predictedHeadline: `เด่น 2 ตัว [${focusPrimaryLabels.slice(0, 2).join(' · ')}] · วิน 7 [${win6Label}]`,
+      predictedHeadline: `เด่น 2 ตัว [${focusPrimaryLabels.slice(0, 2).join(' · ')}] · วิน ${winCount} [${win6Label}]`,
       predictedSets: focusPrimaryLabels,
       hitStatus,
       hitMessage,
@@ -989,24 +1036,24 @@ async function verifyLatestDrawForLottery(lotteryType: Lottery4DType, backfillCo
     const bestOverlap = Math.max(...sniperNums.map((s) => digitOverlap(s, actual4D)), 0);
 
     let hitStatus: PostDrawScorecard['hitStatus'] = 'miss';
-    let hitMessage = `งวดนี้ยังไม่เข้าชุด 2 ตัวเด่น & วิน 7 หลัก [${win6Label}] (ระบบบันทึกผล ${actual4D} และอัปเดต Dynamic Top 5 แล้ว)`;
+    let hitMessage = `งวดนี้ยังไม่เข้าชุด 2 ตัวเด่น & วิน ${winCount} หลัก [${win6Label}] (ระบบบันทึกผล ${actual4D} และอัปเดต Dynamic Top 5 แล้ว)`;
 
     if (exact4D) {
       hitStatus = 'hit_4d';
       hitMessage = `เข้า 4 ตัวตรง! ผลจริง ${actual4D} ตรงกับชุด 4D อ้างอิง`;
     } else if (hitWin6Toad20 && hitFocus2D) {
       hitStatus = 'exact_focus';
-      hitMessage = `เข้าเป้าคู่! วิน 7 หลัก 3 ตัวโต๊ด (${actual3D}) + ชุดเลขเด่น 2 ตัว (${actual2D})`;
+      hitMessage = `เข้าเป้าคู่! วิน ${winCount} หลัก 3 ตัวโต๊ด (${actual3D}) + ชุดเลขเด่น 2 ตัว (${actual2D})`;
     } else if (hitWin6Toad20 || toad4D || hit3Back) {
       hitStatus = 'exact_focus';
       hitMessage = hitWin6Toad20
-        ? `เข้าวิน 7 หลัก 3 ตัวโต๊ด 35 ชุด! ท้าย ${actual3D} จากแกน [${win6Label}]`
+        ? `เข้าวิน ${winCount} หลัก 3 ตัวโต๊ด ${toadCount} ชุด! ท้าย ${actual3D} จากแกน [${win6Label}]`
         : `เข้า 3/4 ตัวท้าย ${actual3D} (${actual4D})`;
     } else if (hitFocus2D || hitWin6Two30 || hit2Back) {
       hitStatus = 'hit_2d';
       hitMessage = hitFocus2D
         ? `เข้าชุดเลขเด่น 2 ตัว! ท้าย ${actual2D} ตรงกับชุดเด่น (${focusPrimaryLabels.join(' · ')})`
-        : `เข้าวิน 7 หลัก 2 ตัวท้าย ${actual2D}`;
+        : `เข้าวิน ${winCount} หลัก 2 ตัวท้าย ${actual2D}`;
     } else if (bestOverlap >= 3) {
       hitStatus = 'near_miss';
       hitMessage = `เฉียดเข้าใกล้ (Near-Miss 3/4 หลัก): ติดตัวเลขหลักของ ${actual4D} ถึง 3 ตัว`;
@@ -1016,7 +1063,7 @@ async function verifyLatestDrawForLottery(lotteryType: Lottery4DType, backfillCo
       drawDate: latest.drawDate,
       actual4D,
       actual3D,
-      predictedHeadline: `เด่น 2 ตัว [${focusPrimaryLabels.slice(0, 2).join(' · ')}] · วิน 6 [${win6Label}]`,
+      predictedHeadline: `เด่น 2 ตัว [${focusPrimaryLabels.slice(0, 2).join(' · ')}] · วิน ${winCount} [${win6Label}]`,
       predictedSets: focusPrimaryLabels,
       hitStatus,
       hitMessage,
@@ -1647,7 +1694,7 @@ app.post('/api/facebook/post', async (req: Request, res: Response) => {
       isHiddenGuard,
       message: isHiddenGuard
         ? 'โพสต์การ์ดแจ้งเตือนซ่อนตัวเลข 100% ลง Facebook เรียบร้อยแล้ว'
-        : 'โพสต์แนวทางวิน 7 หลัก (โซนเขียว) ลง Facebook เรียบร้อยแล้ว'
+        : 'โพสต์แนวทาง (โซนเขียว) ลง Facebook เรียบร้อยแล้ว'
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err?.message || 'โพสต์ลง Facebook ไม่สำเร็จ' });

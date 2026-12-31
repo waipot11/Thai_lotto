@@ -378,10 +378,11 @@ export interface Win7EngineAnalysis {
   dayOfWeekMode: DayOfWeekFactorMode;
   effectiveWeights: Win7EngineWeights;
   digitScores: Win7DigitScoreDetail[]; // sorted by rank 1..10
-  win7Digits: string[]; // sorted ascending
-  win7Ranked: string[]; // sorted by score desc
-  eliminated3Digits: string[]; // bottom 3 digits cut
-  toad35Sets: string[]; // C(7,3)=35 non-repeating zero-last sets ranked by strength
+  win7Digits: string[]; // sorted by score desc (rank 1..8)
+  win7Ranked: string[]; // sorted by score desc (rank 1..8)
+  eliminated3Digits: string[]; // bottom 2 weakest digits cut
+  toad35Sets: string[]; // C(8,3)=56 non-repeating zero-last sets ranked by strength
+  focus20Sets?: string[]; // C(6,3)=20 focused zero-last sets from top 6 highest-scoring digits
   avgTop7Score: number;
   scoreSpread: number; // max - min across 10 digits
   separationMargin?: number; // avgTop7Score - avgElim3Score
